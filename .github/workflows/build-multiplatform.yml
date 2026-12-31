@@ -22,13 +22,15 @@ jobs:
     needs: dsp-tests
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: oven-sh/setup-bun@v2
         with:
-          node-version: 20
+          bun-version: "1.4.5"
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Lint
+        run: bun run lint
       - name: Build Web PWA
-        run: |
-          npm ci
-          npm run build
+        run: bun run build
       - uses: actions/upload-artifact@v4
         with:
           name: minilogue-xd-web
@@ -43,7 +45,7 @@ jobs:
         run: git clone --depth 1 --branch 8.0.4 https://github.com/juce-framework/JUCE.git JUCE
       - name: Build Standalone EXE & VST3
         run: |
-          cmake -B build-win -DBUILD_JUCE_TARGETS=ON -DJUCE_DIR=JUCE -DCMAKE_BUILD_TYPE=Release
+          cmake -B build-win -DBUILD_JUCE_TARGETS=ON -DJUCE_DIR="${{ github.workspace }}/JUCE" -DCMAKE_BUILD_TYPE=Release
           cmake --build build-win --config Release --target MinilogueXDPlugin_Standalone MinilogueXDPlugin_VST3
       - uses: actions/upload-artifact@v4
         with:
@@ -59,7 +61,7 @@ jobs:
         run: git clone --depth 1 --branch 8.0.4 https://github.com/juce-framework/JUCE.git JUCE
       - name: Build macOS Standalone & VST3
         run: |
-          cmake -B build-mac -DBUILD_JUCE_TARGETS=ON -DJUCE_DIR=JUCE -DCMAKE_BUILD_TYPE=Release
+          cmake -B build-mac -DBUILD_JUCE_TARGETS=ON -DJUCE_DIR="${{ github.workspace }}/JUCE" -DCMAKE_BUILD_TYPE=Release
           cmake --build build-mac --config Release --target MinilogueXDPlugin_Standalone MinilogueXDPlugin_VST3
       - uses: actions/upload-artifact@v4
         with:

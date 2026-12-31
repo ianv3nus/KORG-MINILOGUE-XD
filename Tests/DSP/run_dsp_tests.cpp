@@ -1,10 +1,21 @@
 #include <iostream>
+#include <iomanip>
 #include <cmath>
 #include <vector>
-#include <cassert>
 #include "../../Core/AudioEngine/MinilogueXDEngine.hpp"
 
 using namespace minilogue_xd;
+
+static int g_failures = 0;
+
+#define CHECK(cond)                                                              \
+    do {                                                                         \
+        if (!(cond)) {                                                           \
+            std::cerr << "[FAIL] " << __FILE__ << ":" << __LINE__                \
+                      << ": CHECK(" #cond ") failed\n";                          \
+            ++g_failures;                                                        \
+        }                                                                        \
+    } while (false)
 
 static float computeRms(const std::vector<float>& buf) {
     double sum = 0.0;
@@ -12,12 +23,22 @@ static float computeRms(const std::vector<float>& buf) {
     return static_cast<float>(std::sqrt(sum / buf.size()));
 }
 
-static int countZeroCrossings(const std::vector<float>& buf) {
-    int c = 0;
+static double estimateFreqInterpolatedZeroCrossings(const std::vector<float>& buf, double sampleRate) {
+    std::vector<double> crossings;
+    crossings.reserve(2048);
     for (size_t i = 1; i < buf.size(); ++i) {
-        if (buf[i - 1] <= 0.0f && buf[i] > 0.0f) ++c;
+        const float prev = buf[i - 1];
+        const float curr = buf[i];
+        if (prev <= 0.0f && curr > 0.0f) {
+            const double denom = static_cast<double>(curr) - static_cast<double>(prev);
+            const double frac = (denom > 0.0) ? (-static_cast<double>(prev) / denom) : 0.0;
+            crossings.push_back(static_cast<double>(i - 1) + frac);
+        }
     }
-    return c;
+    if (crossings.size() < 2) return 0.0;
+    const double totalSpan = crossings.back() - crossings.front();
+    const double numCycles = static_cast<double>(crossings.size() - 1);
+    return (numCycles * sampleRate) / totalSpan;
 }
 
 int main() {
@@ -25,22 +46,35 @@ int main() {
     constexpr size_t kBlock = 4096;
     std::vector<float> L(kBlock), R(kBlock);
 
-    // 1. VCO 1 Saw pitch accuracy test (A4 = 440 Hz)
+    // 1. VCO 1 Saw pitch accuracy test (A4 = 440 Hz, >= 2s, interpolated zero crossings, max ±10 cents)
     {
+        const int prevFailures = g_failures;
+        constexpr size_t kPitchSamples = static_cast<size_t>(kSr * 2.0f);
+        std::vector<float> pitchL(kPitchSamples), pitchR(kPitchSamples);
         MinilogueXDEngine eng;
         eng.prepare(kSr);
         eng.params().mixVco1 = 1.0f; eng.params().mixVco2 = 0.0f; eng.params().mixMulti = 0.0f;
         eng.params().cutoff = 1.0f; eng.params().resonance = 0.0f; eng.params().egInt = 0.0f;
         eng.noteOn(69, 1.0f);
-        eng.processStereo(L.data(), R.data(), kBlock);
-        float estFreq = countZeroCrossings(L) * (kSr / kBlock);
-        assert(std::abs(estFreq - 440.0f) < 20.0f);
-        assert(computeRms(L) > 0.05f);
-        std::cout << "[PASS] VCO1 A4 pitch ~" << estFreq << " Hz, RMS=" << computeRms(L) << "\n";
+        eng.processStereo(pitchL.data(), pitchR.data(), kPitchSamples);
+
+        const double estFreq = estimateFreqInterpolatedZeroCrossings(pitchL, static_cast<double>(kSr));
+        const double errorCents = (estFreq > 0.0) ? (1200.0 * std::log2(estFreq / 440.0)) : 9999.0;
+        const float rms = computeRms(pitchL);
+
+        std::cout << std::fixed << std::setprecision(4)
+                  << "[INFO] VCO1 A4 pitch: " << estFreq << " Hz (error: "
+                  << errorCents << " cents), RMS=" << rms << "\n";
+        CHECK(estFreq > 0.0 && std::abs(errorCents) <= 10.0);
+        CHECK(rms > 0.05f);
+        if (g_failures == prevFailures) {
+            std::cout << "[PASS] VCO1 A4 pitch accuracy within +/-10 cents\n";
+        }
     }
 
     // 2. Polyphony test (4 simultaneous notes)
     {
+        const int prevFailures = g_failures;
         MinilogueXDEngine eng;
         eng.prepare(kSr);
         eng.noteOn(60, 0.9f);
@@ -51,12 +85,15 @@ int main() {
         auto mask = eng.getActiveVoiceMask();
         int active = 0;
         for (bool b : mask) if (b) ++active;
-        assert(active == 4);
-        std::cout << "[PASS] 4-voice polyphony active=" << active << "\n";
+        CHECK(active == 4);
+        if (g_failures == prevFailures) {
+            std::cout << "[PASS] 4-voice polyphony active=" << active << "\n";
+        }
     }
 
     // 3. SYNC, RING MOD, and CROSS MOD produce distinct spectra
     {
+        const int prevFailures = g_failures;
         auto renderMode = [&](bool sync, bool ring, float xmod) {
             MinilogueXDEngine eng;
             eng.prepare(kSr);
@@ -80,31 +117,40 @@ int main() {
             dRing += std::abs(ring[i] - base[i]);
             dXmod += std::abs(xmod[i] - base[i]);
         }
-        assert(dSync > 10.0 && dRing > 10.0 && dXmod > 10.0);
-        std::cout << "[PASS] SYNC/RING/CROSSMOD distinctness deltas: " << dSync << " / " << dRing << " / " << dXmod << "\n";
+        CHECK(dSync > 10.0);
+        CHECK(dRing > 10.0);
+        CHECK(dXmod > 10.0);
+        if (g_failures == prevFailures) {
+            std::cout << "[PASS] SYNC/RING/CROSSMOD distinctness deltas: "
+                      << dSync << " / " << dRing << " / " << dXmod << "\n";
+        }
     }
 
-    // 4. Multi Engine (Noise, 16 VPM types, User)
+    // 4. Multi Engine (Noise, 16 VPM types)
     {
+        const int prevFailures = g_failures;
         MultiEngine me;
         me.setSampleRate(kSr);
         std::array<float, 6> up{};
         for (int t = 0; t < 4; ++t) {
             float acc = 0.0f;
             for (int i = 0; i < 256; ++i) acc += std::abs(me.process(440.0f, MultiMode::Noise, t, 0.5f, 0.5f, up));
-            assert(acc > 1.0f);
+            CHECK(acc > 1.0f);
         }
         for (int t = 0; t < 16; ++t) {
             me.reset(1234 + t);
             float acc = 0.0f;
             for (int i = 0; i < 256; ++i) acc += std::abs(me.process(440.0f, MultiMode::VPM, t, 0.6f, 0.5f, up));
-            assert(acc > 1.0f);
+            CHECK(acc > 1.0f);
         }
-        std::cout << "[PASS] Multi Engine: 4 Noise + 16 VPM models verified\n";
+        if (g_failures == prevFailures) {
+            std::cout << "[PASS] Multi Engine: 4 Noise + 16 VPM models verified\n";
+        }
     }
 
     // 5. Filter Drive (0%, 50%, 100%) stability & harmonic energy
     {
+        const int prevFailures = g_failures;
         for (int drv = 0; drv < 3; ++drv) {
             MinilogueXDEngine eng;
             eng.prepare(kSr);
@@ -113,13 +159,20 @@ int main() {
             eng.params().resonance = 0.72f;
             eng.noteOn(48, 1.0f);
             eng.processStereo(L.data(), R.data(), kBlock);
-            for (float x : L) assert(std::isfinite(x));
+            size_t nonFinite = 0;
+            for (float x : L) {
+                if (!std::isfinite(x)) ++nonFinite;
+            }
+            CHECK(nonFinite == 0);
         }
-        std::cout << "[PASS] VCF Drive 0/50/100% resonant stability\n";
+        if (g_failures == prevFailures) {
+            std::cout << "[PASS] VCF Drive 0/50/100% resonant stability\n";
+        }
     }
 
     // 6. Effects Engine (Mod + Delay + Reverb simultaneous)
     {
+        const int prevFailures = g_failures;
         MinilogueXDEngine eng;
         eng.prepare(kSr);
         eng.params().modFxOn = true; eng.params().modFxWet = 0.6f;
@@ -130,10 +183,18 @@ int main() {
         eng.noteOff(60);
         eng.params().ampRelease = 0.01f;
         eng.processStereo(L.data(), R.data(), kBlock); // FX tail
-        assert(computeRms(L) > 0.001f);
-        std::cout << "[PASS] Stereo FX tail RMS=" << computeRms(L) << "\n";
+        const float tailRms = computeRms(L);
+        CHECK(tailRms > 0.001f);
+        if (g_failures == prevFailures) {
+            std::cout << "[PASS] Stereo FX tail RMS=" << tailRms << "\n";
+        }
     }
 
-    std::cout << "ALL C++20 DSP CORE TESTS PASSED.\n";
+    if (g_failures != 0) {
+        std::cerr << g_failures << " CHECK(S) FAILED.\n";
+        return 1;
+    }
+
+    std::cout << "ALL TESTS PASSED\n";
     return 0;
 }

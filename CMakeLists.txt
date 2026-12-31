@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(MinilogueXD LANGUAGES CXX VERSION 1.0.0)
+project(MinilogueXD LANGUAGES C CXX VERSION 1.0.0)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -14,7 +14,10 @@ target_link_libraries(minilogue_dsp_tests PRIVATE minilogue_xd_core)
 
 # Desktop Standalone + VST3 via JUCE (enabled when JUCE_DIR is provided in CI/local)
 option(BUILD_JUCE_TARGETS "Build JUCE Standalone and VST3 plugin targets" OFF)
-if(BUILD_JUCE_TARGETS AND EXISTS "${JUCE_DIR}/CMakeLists.txt")
+if(BUILD_JUCE_TARGETS)
+    if(NOT JUCE_DIR OR NOT EXISTS "${JUCE_DIR}/CMakeLists.txt")
+        message(FATAL_ERROR "BUILD_JUCE_TARGETS is ON, but JUCE_DIR ('${JUCE_DIR}') does not contain CMakeLists.txt.")
+    endif()
     add_subdirectory("${JUCE_DIR}" JUCE)
     juce_add_plugin(MinilogueXDPlugin
         COMPANY_NAME "HybridSynth"
