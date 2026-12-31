@@ -329,6 +329,20 @@ class MinilogueXDProcessor extends AudioWorkletProcessor {
         this.ctrlDirty = true;
       } else if (msg.type === 'params') {
         Object.assign(this.p, msg.values);
+        if (!Number.isFinite(this.p.masterLevel) || this.p.masterLevel < 0.01) {
+          this.p.masterLevel = 0.78;
+        }
+        const mixerSum =
+          (Number.isFinite(this.p.mixVco1) ? this.p.mixVco1 : 0) +
+          (Number.isFinite(this.p.mixVco2) ? this.p.mixVco2 : 0) +
+          (Number.isFinite(this.p.mixMulti) ? this.p.mixMulti : 0);
+        if (mixerSum < 0.002) {
+          this.p.mixVco1 = 0.85;
+          this.p.mixVco2 = 0.62;
+        }
+        if (!Number.isFinite(this.p.cutoff) || this.p.cutoff < 0.002) {
+          this.p.cutoff = 0.002;
+        }
         this.ctrlDirty = true;
       } else if (msg.type === 'noteOn') {
         this.handleNoteOn(msg.note, msg.velocity ?? 0.85);

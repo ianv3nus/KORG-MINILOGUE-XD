@@ -35,6 +35,30 @@ export function createEmptySequencer(): SequencerState {
 
 const officialPresets = OFFICIAL_200_PRESETS as OfficialPreset[];
 
+function repairPresetParams(params: SynthParams): SynthParams {
+  const repaired = { ...params };
+
+  if (!Number.isFinite(repaired.masterLevel) || repaired.masterLevel < 0.01) {
+    repaired.masterLevel = DEFAULT_PARAMS.masterLevel;
+  }
+
+  const mixerSum =
+    (Number.isFinite(repaired.mixVco1) ? repaired.mixVco1 : 0) +
+    (Number.isFinite(repaired.mixVco2) ? repaired.mixVco2 : 0) +
+    (Number.isFinite(repaired.mixMulti) ? repaired.mixMulti : 0);
+
+  if (mixerSum < 0.002) {
+    repaired.mixVco1 = DEFAULT_PARAMS.mixVco1;
+    repaired.mixVco2 = repaired.multiMode === 0 ? 0 : DEFAULT_PARAMS.mixVco2;
+  }
+
+  if (!Number.isFinite(repaired.cutoff) || repaired.cutoff < 0.002) {
+    repaired.cutoff = 0.002;
+  }
+
+  return repaired;
+}
+
 export const FACTORY_PRESETS: MiniloguePreset[] = officialPresets.map((preset) => {
   const { slot, name, category, ...synthParams } = preset;
   return {
@@ -45,7 +69,7 @@ export const FACTORY_PRESETS: MiniloguePreset[] = officialPresets.map((preset) =
     category,
     isFactory: true,
     favorite: slot <= 4,
-    params: { ...DEFAULT_PARAMS, ...synthParams },
+    params: repairPresetParams({ ...DEFAULT_PARAMS, ...synthParams }),
     sequencer: createEmptySequencer(),
   };
 });

@@ -24,5 +24,5 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "exclude": ["dist", "build", "node_modules", "public/worklet"]
+  "exclude": ["dist", "build", "build-dsp", "node_modules", "public/worklet"]
 }

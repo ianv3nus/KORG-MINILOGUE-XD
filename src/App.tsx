@@ -143,6 +143,8 @@ export default function App() {
   const stepRef = useRef(0);
   const isRecRef = useRef(isRecording);
   isRecRef.current = isRecording;
+  const isPlayingRef = useRef(isPlaying);
+  isPlayingRef.current = isPlaying;
   const heldNotesRef = useRef<Set<number>>(new Set());
   const arpIndexRef = useRef(0);
   const qwertyHeldRef = useRef<Map<string, number>>(new Map());
@@ -244,7 +246,7 @@ export default function App() {
         return next;
       });
       heldNotesRef.current.add(note);
-      if (paramsRef.current.voiceMode !== 3) {
+      if (paramsRef.current.voiceMode !== 3 || !isPlayingRef.current) {
         const wasRunning = synthEngine.isRunning();
         synthEngine.noteOn(note, vel, paramsRef.current);
         if (!wasRunning) {
@@ -280,7 +282,7 @@ export default function App() {
       return next;
     });
     heldNotesRef.current.delete(note);
-    if (paramsRef.current.voiceMode !== 3) {
+    if (paramsRef.current.voiceMode !== 3 || !isPlayingRef.current) {
       synthEngine.noteOff(note);
     }
   }, []);
