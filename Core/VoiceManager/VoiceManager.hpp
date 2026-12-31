@@ -345,8 +345,8 @@ public:
             sum += filtered * amp * (0.35f + v.velocity * 0.65f) * v.voiceGain;
         }
 
-        // Normalize 4-voice bus gently without robbing headroom
-        return sum * 0.42f;
+        // Keep useful level for a single note while retaining polyphonic headroom.
+        return sum * 0.84f;
     }
 
     std::array<bool, kNumVoices> getActiveMask() const noexcept {

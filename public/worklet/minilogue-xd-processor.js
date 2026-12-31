@@ -799,7 +799,7 @@ class MinilogueXDProcessor extends AudioWorkletProcessor {
         }
       }
 
-      let L = voiceSum * 0.44;
+      let L = voiceSum * 0.84;
       let R = L;
 
       // 1. MODULATION FX

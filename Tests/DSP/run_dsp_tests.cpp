@@ -74,7 +74,41 @@ int main() {
         }
     }
 
-    // 2. Polyphony test (4 simultaneous notes)
+    // 2. Default program output level and polyphonic headroom
+    {
+        const int prevFailures = g_failures;
+        auto measure = [&](int noteCount) {
+            MinilogueXDEngine eng;
+            eng.prepare(kSr);
+            constexpr std::array<int, 4> notes{60, 64, 67, 71};
+            for (int i = 0; i < noteCount; ++i) eng.noteOn(notes[static_cast<size_t>(i)], 0.85f);
+            constexpr size_t samples = static_cast<size_t>(kSr);
+            std::vector<float> outL(samples), outR(samples);
+            eng.processStereo(outL.data(), outR.data(), samples);
+            double sum = 0.0;
+            float peak = 0.0f;
+            for (size_t i = samples / 10; i < samples; ++i) {
+                sum += static_cast<double>(outL[i]) * outL[i];
+                peak = std::max(peak, std::abs(outL[i]));
+            }
+            const double rms = std::sqrt(sum / static_cast<double>(samples - samples / 10));
+            return std::pair<double, float>{rms, peak};
+        };
+        const auto single = measure(1);
+        const auto poly = measure(4);
+        CHECK(single.first > 0.07);
+        CHECK(single.second > 0.20f);
+        CHECK(poly.first > 0.09);
+        CHECK(poly.second > 0.35f);
+        CHECK(single.second < 0.95f);
+        CHECK(poly.second < 0.95f);
+        if (g_failures == prevFailures) {
+            std::cout << "[PASS] Output level with headroom: single peak=" << single.second
+                      << " / four-voice peak=" << poly.second << "\n";
+        }
+    }
+
+    // 3. Polyphony test (4 simultaneous notes)
     {
         const int prevFailures = g_failures;
         MinilogueXDEngine eng;
@@ -93,7 +127,7 @@ int main() {
         }
     }
 
-    // 3. Documented POLY/DUO, UNISON, and CHORD allocations
+    // 4. Documented POLY/DUO, UNISON, and CHORD allocations
     {
         const int prevFailures = g_failures;
         const auto activeVoices = [](const MinilogueXDEngine& eng) {
@@ -141,7 +175,7 @@ int main() {
         }
     }
 
-    // 4. MIDI CC assignments from the official minilogue xd MIDI chart
+    // 5. MIDI CC assignments from the official minilogue xd MIDI chart
     {
         const int prevFailures = g_failures;
         MinilogueXDEngine eng;
@@ -176,7 +210,7 @@ int main() {
         }
     }
 
-    // 5. SYNC, RING MOD, and CROSS MOD produce distinct spectra
+    // 6. SYNC, RING MOD, and CROSS MOD produce distinct spectra
     {
         const int prevFailures = g_failures;
         auto renderMode = [&](bool sync, bool ring, float xmod) {
@@ -211,7 +245,7 @@ int main() {
         }
     }
 
-    // 4. Multi Engine (Noise, 16 VPM types)
+    // 7. Multi Engine (Noise, 16 VPM types)
     {
         const int prevFailures = g_failures;
         MultiEngine me;
@@ -233,7 +267,7 @@ int main() {
         }
     }
 
-    // 5. Filter Drive (0%, 50%, 100%) stability & harmonic energy
+    // 8. Filter Drive (0%, 50%, 100%) stability & harmonic energy
     {
         const int prevFailures = g_failures;
         for (int drv = 0; drv < 3; ++drv) {
@@ -255,7 +289,7 @@ int main() {
         }
     }
 
-    // 6. Effects Engine (Mod + Delay + Reverb simultaneous)
+    // 9. Effects Engine (Mod + Delay + Reverb simultaneous)
     {
         const int prevFailures = g_failures;
         MinilogueXDEngine eng;
