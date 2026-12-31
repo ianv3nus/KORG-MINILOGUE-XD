@@ -3,6 +3,7 @@
 #include <cmath>
 #include <vector>
 #include "../../Core/AudioEngine/MinilogueXDEngine.hpp"
+#include "../../Core/MIDI/MidiEngine.hpp"
 
 using namespace minilogue_xd;
 
@@ -54,6 +55,7 @@ int main() {
         MinilogueXDEngine eng;
         eng.prepare(kSr);
         eng.params().mixVco1 = 1.0f; eng.params().mixVco2 = 0.0f; eng.params().mixMulti = 0.0f;
+        eng.params().voiceMode = VoiceMode::Poly; eng.params().voiceModeDepth = 0.0f;
         eng.params().cutoff = 1.0f; eng.params().resonance = 0.0f; eng.params().egInt = 0.0f;
         eng.noteOn(69, 1.0f);
         eng.processStereo(pitchL.data(), pitchR.data(), kPitchSamples);
@@ -91,7 +93,90 @@ int main() {
         }
     }
 
-    // 3. SYNC, RING MOD, and CROSS MOD produce distinct spectra
+    // 3. Documented POLY/DUO, UNISON, and CHORD allocations
+    {
+        const int prevFailures = g_failures;
+        const auto activeVoices = [](const MinilogueXDEngine& eng) {
+            const auto mask = eng.getActiveVoiceMask();
+            int count = 0;
+            for (bool active : mask) if (active) ++count;
+            return count;
+        };
+
+        MinilogueXDEngine poly;
+        poly.prepare(kSr);
+        poly.params().voiceMode = VoiceMode::Poly;
+        poly.params().voiceModeDepth = 0.0f;
+        poly.noteOn(60, 0.9f);
+        poly.noteOn(64, 0.9f);
+        poly.noteOn(67, 0.9f);
+        poly.processStereo(L.data(), R.data(), kBlock);
+        CHECK(activeVoices(poly) == 3);
+
+        MinilogueXDEngine duo;
+        duo.prepare(kSr);
+        duo.params().voiceMode = VoiceMode::Poly;
+        duo.params().voiceModeDepth = 1.0f;
+        duo.noteOn(60, 0.9f);
+        duo.processStereo(L.data(), R.data(), kBlock);
+        CHECK(activeVoices(duo) == 2);
+
+        MinilogueXDEngine chord;
+        chord.prepare(kSr);
+        chord.params().voiceMode = VoiceMode::Chord;
+        chord.params().voiceModeDepth = 0.0f;
+        chord.noteOn(60, 0.9f);
+        chord.processStereo(L.data(), R.data(), kBlock);
+        CHECK(activeVoices(chord) == 1);
+
+        MinilogueXDEngine fifth;
+        fifth.prepare(kSr);
+        fifth.params().voiceMode = VoiceMode::Chord;
+        fifth.params().voiceModeDepth = 1.0f / 14.0f; // 5th
+        fifth.noteOn(60, 0.9f);
+        fifth.processStereo(L.data(), R.data(), kBlock);
+        CHECK(activeVoices(fifth) == 4);
+        if (g_failures == prevFailures) {
+            std::cout << "[PASS] POLY/DUO and documented CHORD voice allocation\n";
+        }
+    }
+
+    // 4. MIDI CC assignments from the official minilogue xd MIDI chart
+    {
+        const int prevFailures = g_failures;
+        MinilogueXDEngine eng;
+        eng.prepare(kSr);
+        MidiEngine midi;
+        const uint8_t waveSaw[] = {0xB0, 50, 127};
+        const uint8_t octave[] = {0xB0, 48, 127};
+        const uint8_t drive[] = {0xB0, 84, 127};
+        const uint8_t cutoff[] = {0xB0, 43, 64};
+        const uint8_t noteOn[] = {0x90, 60, 100};
+        const uint8_t allSoundOff[] = {0xB0, 120, 0};
+        const uint8_t resetControllers[] = {0xB0, 121, 0};
+        midi.handleMessage(eng, waveSaw, sizeof(waveSaw));
+        midi.handleMessage(eng, octave, sizeof(octave));
+        midi.handleMessage(eng, drive, sizeof(drive));
+        midi.handleMessage(eng, cutoff, sizeof(cutoff));
+        midi.handleMessage(eng, noteOn, sizeof(noteOn));
+        eng.processStereo(L.data(), R.data(), kBlock);
+        CHECK(eng.getActiveVoiceMask()[0]);
+        midi.handleMessage(eng, allSoundOff, sizeof(allSoundOff));
+        CHECK(!eng.getActiveVoiceMask()[0]);
+        eng.params().pitchBend = 0.5f;
+        eng.params().aftertouch = 0.5f;
+        midi.handleMessage(eng, resetControllers, sizeof(resetControllers));
+        CHECK(eng.params().vco1Wave == VcoWave::Saw);
+        CHECK(eng.params().vco1Octave == 3);
+        CHECK(eng.params().drive == 2);
+        CHECK(std::abs(eng.params().cutoff - 64.0f / 127.0f) < 0.0001f);
+        CHECK(eng.params().pitchBend == 0.0f && eng.params().aftertouch == 0.0f);
+        if (g_failures == prevFailures) {
+            std::cout << "[PASS] MIDI CCs match the official control chart\n";
+        }
+    }
+
+    // 5. SYNC, RING MOD, and CROSS MOD produce distinct spectra
     {
         const int prevFailures = g_failures;
         auto renderMode = [&](bool sync, bool ring, float xmod) {

@@ -18,6 +18,11 @@ enum class VoiceMode : int {
     ArpLatch = 3
 };
 
+enum class ChordType : int {
+    Mono, Fifth, Sus2, Minor, Major, Sus4, Minor7, Dominant7, SevenSus4,
+    Major7, Augmented, Diminished, Minor7Flat5, MinorMajor7, Major7Flat5
+};
+
 struct VoiceState {
     bool active = false;
     bool gate = false;
@@ -36,6 +41,15 @@ struct VoiceState {
     AmpADSR ampEg;
     ModAD modEg;
     LFO lfo;
+    float smoothedCutoff = 0.65f;
+    float smoothedResonance = 0.22f;
+    float smoothedVco1Shape = 0.0f;
+    float smoothedVco2Shape = 0.0f;
+    float smoothedCrossMod = 0.0f;
+    float smoothedMixVco1 = 0.85f;
+    float smoothedMixVco2 = 0.55f;
+    float smoothedMixMulti = 0.20f;
+    float voiceGain = 1.0f;
 };
 
 struct SynthParams {
@@ -141,27 +155,67 @@ public:
     void noteOn(int midiNote, float velocity, const SynthParams& p) noexcept {
         ++ageCounter_;
         if (p.voiceMode == VoiceMode::Unison) {
-            const float spread = p.voiceModeDepth * 22.0f; // cents
+            const float spread = std::clamp(p.voiceModeDepth, 0.0f, 1.0f) * 50.0f; // total cents
             for (size_t i = 0; i < kNumVoices; ++i) {
-                const float detune = (static_cast<float>(i) - 1.5f) * spread * 0.66f;
+                const float detune = (static_cast<float>(i) - 1.5f) * spread / 3.0f;
                 triggerVoice(voices_[i], midiNote, velocity, detune, p);
             }
             return;
         }
 
         if (p.voiceMode == VoiceMode::Chord) {
-            static constexpr std::array<std::array<int, 4>, 6> kChords = {{
-                {0, 12, 0, 12},    // Oct
+            static constexpr std::array<std::array<int, 4>, 15> kChords = {{
+                {0, 0, 0, 0},      // Mono
                 {0, 7, 12, 19},    // 5th
+                {0, 2, 7, 12},     // sus2
+                {0, 3, 7, 12},     // minor
+                {0, 4, 7, 12},     // major
+                {0, 5, 7, 12},     // sus4
+                {0, 3, 7, 10},     // m7
+                {0, 4, 7, 10},     // 7
+                {0, 5, 7, 10},     // 7sus4
                 {0, 4, 7, 11},     // Maj7
-                {0, 3, 7, 10},     // Min7
-                {0, 5, 7, 12},     // Sus4
-                {0, 4, 7, 14},     // Add9
+                {0, 4, 8, 12},     // aug
+                {0, 3, 6, 12},     // dim
+                {0, 3, 6, 10},     // m7b5
+                {0, 3, 7, 11},     // mMaj7
+                {0, 4, 6, 11},     // Maj7b5
             }};
-            const int cIdx = std::clamp(static_cast<int>(p.voiceModeDepth * 5.99f), 0, 5);
-            for (size_t i = 0; i < kNumVoices; ++i) {
+            const int cIdx = std::clamp(static_cast<int>(p.voiceModeDepth * 14.99f), 0, 14);
+            const size_t count = cIdx == static_cast<int>(ChordType::Mono) ? 1 : kNumVoices;
+            for (auto& voice : voices_) {
+                voice.gate = false;
+                voice.ampEg.noteOff();
+            }
+            for (size_t i = 0; i < count; ++i) {
                 triggerVoice(voices_[i], midiNote + kChords[cIdx][i], velocity, 0.0f, p);
             }
+            return;
+        }
+
+        if (p.voiceMode == VoiceMode::Poly && p.voiceModeDepth > 0.0f) {
+            const float depth = std::clamp(p.voiceModeDepth, 0.0f, 1.0f);
+            size_t bestPair = 0;
+            for (size_t pair = 0; pair < 2; ++pair) {
+                const auto& a = voices_[pair * 2];
+                const auto& b = voices_[pair * 2 + 1];
+                if (!a.active && !b.active) {
+                    bestPair = pair;
+                    break;
+                }
+                const auto& currentA = voices_[bestPair * 2];
+                const auto& currentB = voices_[bestPair * 2 + 1];
+                if (std::min(a.age, b.age) < std::min(currentA.age, currentB.age)) {
+                    bestPair = pair;
+                }
+            }
+            const float detune = depth * 25.0f;
+            auto& main = voices_[bestPair * 2];
+            auto& second = voices_[bestPair * 2 + 1];
+            triggerVoice(main, midiNote, velocity, -detune, p);
+            triggerVoice(second, midiNote, velocity, detune, p);
+            main.voiceGain = 1.0f;
+            second.voiceGain = depth;
             return;
         }
 
@@ -197,6 +251,16 @@ public:
         for (auto& v : voices_) {
             v.gate = false;
             v.ampEg.noteOff();
+        }
+    }
+
+    void allSoundOff() noexcept {
+        for (auto& v : voices_) {
+            v.active = false;
+            v.gate = false;
+            v.ampEg.kill();
+            v.modEg.reset();
+            v.vcf.reset();
         }
     }
 
@@ -237,31 +301,48 @@ public:
             const float lfoShape = (p.lfoTarget == LfoTarget::Shape) ? (lfoVal * p.lfoInt * 0.45f) : 0.0f;
             const float lfoCutOct = (p.lfoTarget == LfoTarget::Cutoff) ? (lfoVal * p.lfoInt * 3.5f) : 0.0f;
 
+            // Control-rate parameter slewing prevents zipper noise in envelope and
+            // modulation sweeps. Per-sample slew remains below the 48 kHz domain
+            // used by the original logue DSP family.
+            v.smoothedCutoff += (p.cutoff - v.smoothedCutoff) * 0.0025f;
+            v.smoothedResonance += (p.resonance - v.smoothedResonance) * 0.0040f;
+            v.smoothedVco1Shape += ((p.vco1Shape + lfoShape) - v.smoothedVco1Shape) * 0.0080f;
+            v.smoothedVco2Shape += ((p.vco2Shape + lfoShape) - v.smoothedVco2Shape) * 0.0080f;
+            v.smoothedCrossMod += (p.crossModDepth - v.smoothedCrossMod) * 0.0060f;
+            v.smoothedMixVco1 += (p.mixVco1 - v.smoothedMixVco1) * 0.0080f;
+            v.smoothedMixVco2 += (p.mixVco2 - v.smoothedMixVco2) * 0.0080f;
+            v.smoothedMixMulti += (p.mixMulti - v.smoothedMixMulti) * 0.0080f;
+
             const float note1 = v.currentNote + baseTranspose + oct1 + p.vco1Pitch * 0.01f + pbSemi + egPitchSemi + lfoPitchSemi;
             const float freq1 = 440.0f * std::exp2((note1 - 69.0f) * (1.0f / 12.0f));
 
-            const float s1 = v.vco1.process(freq1, p.vco1Wave, p.vco1Shape + lfoShape, false, analogDrift);
+            const float s1 = v.vco1.process(freq1, p.vco1Wave, v.smoothedVco1Shape, false, analogDrift);
 
             // Cross Mod: VCO 1 modulates VCO 2 pitch
-            const float crossSemi = s1 * p.crossModDepth * p.crossModDepth * 28.0f;
+            const float crossSemi = s1 * v.smoothedCrossMod * v.smoothedCrossMod * 28.0f;
             const float note2 = v.currentNote + baseTranspose + oct2 + p.vco2Pitch * 0.01f + pbSemi + egPitchSemi + egPitch2Semi + lfoPitchSemi + crossSemi;
             const float freq2 = 440.0f * std::exp2((note2 - 69.0f) * (1.0f / 12.0f));
 
-            float s2 = v.vco2.process(freq2, p.vco2Wave, p.vco2Shape + lfoShape, p.vco1Sync && v.vco1.wrappedThisSample(), -analogDrift * 0.6f);
+            // Hard sync is master-to-slave: VCO1 completing a cycle resets VCO2.
+            float s2 = v.vco2.process(freq2, p.vco2Wave, v.smoothedVco2Shape,
+                                      p.vco1Sync && v.vco1.wrappedThisSample(), -analogDrift * 0.6f);
             if (p.vco1Ring) {
                 s2 = (s1 * s2) * 1.45f;
             }
 
             const float multiFreq = 440.0f * std::exp2((v.currentNote + baseTranspose + pbSemi + egPitchSemi + lfoPitchSemi - 69.0f) * (1.0f / 12.0f));
-            const float sM = v.multi.process(multiFreq, p.multiMode, p.multiType, std::clamp(p.multiShape + lfoShape, 0.0f, 1.0f), p.multiShiftShape, p.multiUserParams);
+            const float quantizedMultiShape = std::round(std::clamp(p.multiShape + lfoShape, 0.0f, 1.0f) * 1023.0f) * (1.0f / 1023.0f);
+            const float sM = v.multi.process(multiFreq, p.multiMode, p.multiType, quantizedMultiShape, p.multiShiftShape, p.multiUserParams);
 
             // Per-voice Mixer with soft headroom saturation
-            const float mixed = std::tanh((s1 * p.mixVco1 + s2 * p.mixVco2 + sM * p.mixMulti) * 0.62f);
+            const float mixed = std::tanh((s1 * v.smoothedMixVco1 + s2 * v.smoothedMixVco2 + sM * v.smoothedMixMulti) * 0.62f);
 
             const float velCutOct = (v.velocity - 0.5f) * p.filterVelocity * 2.5f;
-            const float filtered = v.vcf.process(mixed, p.cutoff, p.resonance, p.drive, p.keyTrack, v.midiNote, egCutOct, lfoCutOct, velCutOct);
+            const float filtered = v.vcf.process(mixed, v.smoothedCutoff, v.smoothedResonance,
+                                                 p.drive, p.keyTrack, v.midiNote,
+                                                 egCutOct, lfoCutOct, velCutOct);
 
-            sum += filtered * amp * (0.35f + v.velocity * 0.65f);
+            sum += filtered * amp * (0.35f + v.velocity * 0.65f) * v.voiceGain;
         }
 
         // Normalize 4-voice bus gently without robbing headroom
@@ -287,6 +368,7 @@ private:
         v.velocity = std::clamp(velocity, 0.01f, 1.0f);
         v.age = ageCounter_;
         v.driftCents = detuneCents;
+        v.voiceGain = 1.0f;
         v.ampEg.noteOn(true);
         v.modEg.trigger();
         if (p.lfoKeySync || p.lfoMode == LfoMode::OneShot) {

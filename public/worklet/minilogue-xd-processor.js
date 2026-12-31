@@ -69,6 +69,10 @@ function clamp(v, lo, hi) {
   return v < lo ? lo : (v > hi ? hi : v);
 }
 
+function quantize10Bit(v) {
+  return clamp(Math.round(clamp(v, 0.0, 1.0) * 1023.0) / 1023.0, 0.0, 1.0);
+}
+
 function polyBlep(t, dt) {
   if (t < dt) {
     t /= dt;
@@ -102,12 +106,21 @@ const VPM_DEFS = [
 
 const LFO_DIVISIONS = [0.25, 0.3333, 0.5, 0.6667, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0];
 const CHORD_INTERVALS = [
-  [0, 12, 0, 12],
+  [0, 0, 0, 0],
   [0, 7, 12, 19],
-  [0, 4, 7, 11],
-  [0, 3, 7, 10],
+  [0, 2, 7, 12],
+  [0, 3, 7, 12],
+  [0, 4, 7, 12],
   [0, 5, 7, 12],
-  [0, 4, 7, 14],
+  [0, 3, 7, 10],
+  [0, 4, 7, 10],
+  [0, 5, 7, 10],
+  [0, 4, 7, 11],
+  [0, 4, 8, 12],
+  [0, 3, 6, 12],
+  [0, 3, 6, 10],
+  [0, 3, 7, 11],
+  [0, 4, 6, 11],
 ];
 const DELAY_BEAT_MULTS = [0.25, 0.375, 0.5, 0.75, 1.0, 1.5];
 
@@ -142,6 +155,7 @@ class Voice {
     this.targetNote = 60.0;
     this.velocity = 0.8;
     this.velAmp = 0.87;
+    this.voiceGain = 1.0;
     this.velCutOct = 0.0;
     this.age = 0;
     this.detuneOct = 0.0;
@@ -192,6 +206,7 @@ class Voice {
     }
     this.velocity = clamp(velocity, 0.01, 1.0);
     this.velAmp = 0.35 + this.velocity * 0.65;
+    this.voiceGain = 1.0;
     this.velCutOct = (this.velocity - 0.5) * (p.filterVelocity || 0.35) * 2.5;
     this.age = age;
     this.detuneOct = detuneCents * (1.0 / 1200.0);
@@ -383,17 +398,40 @@ class MinilogueXDProcessor extends AudioWorkletProcessor {
     this.ageCounter++;
     const p = this.p;
     if (p.voiceMode === 1) {
-      const spread = p.voiceModeDepth * 22.0;
+      const spread = clamp(p.voiceModeDepth, 0.0, 1.0) * 50.0;
       for (let i = 0; i < NUM_VOICES; i++) {
-        this.voices[i].trigger(midiNote, velocity, (i - 1.5) * spread * 0.66, this.ageCounter, p);
+        this.voices[i].trigger(midiNote, velocity, (i - 1.5) * spread / 3.0, this.ageCounter, p);
       }
       return;
     }
     if (p.voiceMode === 2) {
-      const chord = CHORD_INTERVALS[clamp((p.voiceModeDepth * 5.99) | 0, 0, 5)];
-      for (let i = 0; i < NUM_VOICES; i++) {
+      const chordIndex = clamp((p.voiceModeDepth * 14.99) | 0, 0, 14);
+      const chord = CHORD_INTERVALS[chordIndex];
+      const count = chordIndex === 0 ? 1 : NUM_VOICES;
+      for (let i = 0; i < NUM_VOICES; i++) this.voices[i].release();
+      for (let i = 0; i < count; i++) {
         this.voices[i].trigger(midiNote + chord[i], velocity, 0, this.ageCounter, p);
       }
+      return;
+    }
+    if (p.voiceMode === 0 && p.voiceModeDepth > 0) {
+      let pair = 0;
+      for (let candidate = 0; candidate < 2; candidate++) {
+        const a = this.voices[candidate * 2];
+        const b = this.voices[candidate * 2 + 1];
+        if (!a.active && !b.active) { pair = candidate; break; }
+        const ca = this.voices[pair * 2];
+        const cb = this.voices[pair * 2 + 1];
+        if (Math.min(a.age, b.age) < Math.min(ca.age, cb.age)) pair = candidate;
+      }
+      const depth = clamp(p.voiceModeDepth, 0.0, 1.0);
+      const detune = depth * 25.0;
+      const main = this.voices[pair * 2];
+      const second = this.voices[pair * 2 + 1];
+      main.trigger(midiNote, velocity, -detune, this.ageCounter, p);
+      second.trigger(midiNote, velocity, detune, this.ageCounter, p);
+      main.voiceGain = 1.0;
+      second.voiceGain = depth;
       return;
     }
     let best = 0;
@@ -643,7 +681,7 @@ class MinilogueXDProcessor extends AudioWorkletProcessor {
           let wrapped = false;
           if (p1 >= 1.0) { p1 -= 1.0; wrapped = true; }
           v.p1 = p1;
-          const sh1 = clamp(smV1Sh + lfoSh + joyShape, 0.0, 1.0);
+          const sh1 = quantize10Bit(smV1Sh + lfoSh + joyShape);
           let s1 = 0.0;
           if (v1Wave === 0) {
             const pw = 0.5 - sh1 * 0.41;
@@ -672,7 +710,7 @@ class MinilogueXDProcessor extends AudioWorkletProcessor {
             p2 += dt2;
             if (p2 >= 1.0) p2 -= 1.0;
             v.p2 = p2;
-            const sh2 = clamp(smV2Sh + lfoSh + joyShape, 0.0, 1.0);
+            const sh2 = quantize10Bit(smV2Sh + lfoSh + joyShape);
             if (v2Wave === 0) {
               const pw = 0.5 - sh2 * 0.41;
               s2 = p2 < pw ? 1.0 : -1.0;
@@ -692,7 +730,7 @@ class MinilogueXDProcessor extends AudioWorkletProcessor {
           // --- MULTI ENGINE (bypassed when muted) ---
           let sM = 0.0;
           if (useMulti) {
-            const ms = clamp(p.multiShape + lfoSh + joyShape, 0.0, 1.0);
+            const ms = quantize10Bit(p.multiShape + lfoSh + joyShape);
             if (multiMode === 0) {
               const w = v.nextRand();
               const nt = multiType & 3;
@@ -757,7 +795,7 @@ class MinilogueXDProcessor extends AudioWorkletProcessor {
           v.ic1 = fastTanh((2.0 * v1 - v.ic1) * satA) * satInvA;
           v.ic2 = fastTanh((2.0 * v2 - v.ic2) * satB) * satInvB;
 
-          voiceSum += v2 * amp * v.velAmp;
+          voiceSum += v2 * amp * v.velAmp * v.voiceGain;
         }
       }
 

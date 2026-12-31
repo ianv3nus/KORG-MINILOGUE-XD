@@ -209,8 +209,21 @@ export class MinilogueAudioEngine {
     } else if (status === 0xb0 && data.length >= 3) {
       const cc = data[1];
       const val = data[2] / 127;
-      if (cc === 120 || cc === 123) {
+      if (cc === 120) {
+        this.panic();
+        return;
+      }
+      if (cc >= 123 && cc <= 127) {
         this.allNotesOff();
+        return;
+      }
+      if (cc === 121) {
+        this.pushParam('pitchBend', 0);
+        this.pushParam('aftertouch', 0);
+        this.pushParam('joystickY', 0);
+        this.onMidiParam?.('pitchBend', 0);
+        this.onMidiParam?.('aftertouch', 0);
+        this.onMidiParam?.('joystickY', 0);
         return;
       }
       const mapping = MIDI_CC_TO_PARAM[cc];

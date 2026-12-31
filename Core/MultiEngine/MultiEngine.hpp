@@ -130,7 +130,9 @@ private:
         }};
 
         const auto& def = kVpmDefs[type];
-        const float ratioOffset = 1.0f + (shiftShape - 0.5f) * 1.5f;
+        const float quantizedShape = std::round(std::clamp(shape, 0.0f, 1.0f) * 1023.0f) * (1.0f / 1023.0f);
+        const float quantizedShift = std::round(std::clamp(shiftShape, 0.0f, 1.0f) * 1023.0f) * (1.0f / 1023.0f);
+        const float ratioOffset = 1.0f + (quantizedShift - 0.5f) * 1.5f;
         const float fC = std::clamp(freqHz, 20.0f, sampleRate_ * 0.45f);
         const float fM = std::clamp(fC * def.ratio * std::max(0.25f, ratioOffset), 10.0f, sampleRate_ * 0.48f);
 
@@ -149,7 +151,7 @@ private:
         }
         prevMod_ = mod;
 
-        const float index = shape * def.idxMax;
+        const float index = quantizedShape * def.idxMax;
         const float carArg = phaseC_ * 6.2831853f + mod * index;
         switch (def.carWave) {
             case 0: return std::sin(carArg) * 0.85f;

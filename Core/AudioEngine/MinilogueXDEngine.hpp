@@ -14,6 +14,7 @@ public:
         sampleRate_ = std::max(8000.0f, sampleRate);
         voices_.prepare(sampleRate_);
         effects_.prepare(sampleRate_);
+        smoothedMaster_ = std::clamp(params_.masterLevel, 0.0f, 1.0f);
     }
 
     SynthParams& params() noexcept { return params_; }
@@ -31,9 +32,13 @@ public:
         voices_.allNotesOff();
     }
 
+    void allSoundOff() noexcept {
+        voices_.allSoundOff();
+    }
+
     void processStereo(float* outL, float* outR, size_t numSamples) noexcept {
-        const float master = std::clamp(params_.masterLevel, 0.0f, 1.0f);
         for (size_t i = 0; i < numSamples; ++i) {
+            smoothedMaster_ += (std::clamp(params_.masterLevel, 0.0f, 1.0f) - smoothedMaster_) * 0.0015f;
             float mono = voices_.processSample(params_);
             float L = mono;
             float R = mono;
@@ -44,8 +49,8 @@ public:
                 params_.reverbOn, params_.reverbSubType, params_.reverbTime, params_.reverbDepth, params_.reverbWet
             );
             // Master soft limiter to prevent digital clipping
-            outL[i] = std::tanh(L * master * 1.1f);
-            outR[i] = std::tanh(R * master * 1.1f);
+            outL[i] = std::tanh(L * smoothedMaster_ * 1.1f);
+            outR[i] = std::tanh(R * smoothedMaster_ * 1.1f);
         }
     }
 
@@ -58,6 +63,7 @@ private:
     SynthParams params_{};
     VoiceManager voices_{};
     StereoEffectsEngine effects_{};
+    float smoothedMaster_ = 0.78f;
 };
 
 } // namespace minilogue_xd

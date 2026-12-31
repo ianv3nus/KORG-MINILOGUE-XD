@@ -66,7 +66,15 @@ export const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A',
 
 export const JOY_TARGETS = ['Cutoff', 'LFO Int', 'Cross Mod', 'Shape', 'None'] as const;
 
-export const CHORD_LABELS = ['OCT', '5TH', 'MAJ7', 'MIN7', 'SUS4', 'ADD9'] as const;
+export const CHORD_LABELS = [
+  'MONO', '5TH', 'SUS2', 'MIN', 'MAJ', 'SUS4', 'MIN7', '7',
+  '7SUS4', 'MAJ7', 'AUG', 'DIM', 'MIN7b5', 'mMAJ7', 'MAJ7b5',
+] as const;
+export const ARP_TYPE_NAMES = [
+  'MANUAL 1', 'MANUAL 2', 'RISE 1', 'RISE 2', 'FALL 1', 'FALL 2',
+  'RISE FALL 1', 'RISE FALL 2', 'POLY 1', 'POLY 2',
+  'RANDOM 1', 'RANDOM 2', 'RANDOM 3',
+] as const;
 
 export const DEFAULT_PARAMS: SynthParams = {
   masterLevel: 0.78,
@@ -160,9 +168,28 @@ export const DEFAULT_PARAMS: SynthParams = {
 
 // CC mapping compatible with Korg minilogue xd MIDI Implementation
 export const MIDI_CC_TO_PARAM: Record<number, { key: ParamKey; scale: (v: number) => number }> = {
-  1:  { key: 'joystickY', scale: (v) => v },
   5:  { key: 'portamento', scale: (v) => v },
-  7:  { key: 'masterLevel', scale: (v) => v },
+  27: { key: 'voiceModeDepth', scale: (v) => v },
+  52: { key: 'voiceMode', scale: (v) => Math.min(3, Math.floor(v * 4)) },
+  50: { key: 'vco1Wave', scale: (v) => Math.min(2, Math.floor(v * 3)) },
+  48: { key: 'vco1Octave', scale: (v) => Math.min(3, Math.floor(v * 4)) },
+  34: { key: 'vco1Pitch', scale: (v) => Math.round((v * 2 - 1) * 1200) },
+  36: { key: 'vco1Shape', scale: (v) => v },
+  51: { key: 'vco2Wave', scale: (v) => Math.min(2, Math.floor(v * 3)) },
+  49: { key: 'vco2Octave', scale: (v) => Math.min(3, Math.floor(v * 4)) },
+  35: { key: 'vco2Pitch', scale: (v) => Math.round((v * 2 - 1) * 1200) },
+  37: { key: 'vco2Shape', scale: (v) => v },
+  53: { key: 'multiMode', scale: (v) => Math.min(2, Math.floor(v * 3)) },
+  103: { key: 'multiType', scale: (v) => Math.min(15, Math.floor(v * 16)) },
+  54: { key: 'multiShape', scale: (v) => v },
+  104: { key: 'multiShiftShape', scale: (v) => v },
+  39: { key: 'mixVco1', scale: (v) => v },
+  40: { key: 'mixVco2', scale: (v) => v },
+  33: { key: 'mixMulti', scale: (v) => v },
+  43: { key: 'cutoff', scale: (v) => v },
+  44: { key: 'resonance', scale: (v) => v },
+  84: { key: 'drive', scale: (v) => Math.min(2, Math.floor(v * 3)) },
+  83: { key: 'keyTrack', scale: (v) => Math.min(2, Math.floor(v * 3)) },
   16: { key: 'ampAttack', scale: (v) => v },
   17: { key: 'ampDecay', scale: (v) => v },
   18: { key: 'ampSustain', scale: (v) => v },
@@ -170,25 +197,30 @@ export const MIDI_CC_TO_PARAM: Record<number, { key: ParamKey; scale: (v: number
   20: { key: 'egAttack', scale: (v) => v },
   21: { key: 'egDecay', scale: (v) => v },
   22: { key: 'egInt', scale: (v) => v * 2 - 1 },
+  23: { key: 'egTarget', scale: (v) => Math.min(2, Math.floor(v * 3)) },
+  57: { key: 'lfoWave', scale: (v) => Math.min(2, Math.floor(v * 3)) },
+  58: { key: 'lfoMode', scale: (v) => Math.min(2, Math.floor(v * 3)) },
   24: { key: 'lfoRate', scale: (v) => v },
   26: { key: 'lfoInt', scale: (v) => v },
-  27: { key: 'voiceMode', scale: (v) => Math.floor(v * 3.99) },
-  28: { key: 'voiceModeDepth', scale: (v) => v },
-  33: { key: 'mixMulti', scale: (v) => v },
-  34: { key: 'vco1Pitch', scale: (v) => Math.round((v * 2 - 1) * 1200) },
-  35: { key: 'vco2Pitch', scale: (v) => Math.round((v * 2 - 1) * 1200) },
-  36: { key: 'vco1Shape', scale: (v) => v },
-  37: { key: 'vco2Shape', scale: (v) => v },
-  39: { key: 'mixVco1', scale: (v) => v },
-  40: { key: 'mixVco2', scale: (v) => v },
+  56: { key: 'lfoTarget', scale: (v) => Math.min(2, Math.floor(v * 3)) },
+  88: { key: 'modFxFamily', scale: (v) => Math.min(4, Math.floor(v * 5)) },
+  96: { key: 'modFxSubType', scale: (v) => Math.min(15, Math.floor(v * 16)) },
+  28: { key: 'modFxTime', scale: (v) => v },
+  29: { key: 'modFxDepth', scale: (v) => v },
+  89: { key: 'delaySubType', scale: (v) => Math.min(11, Math.floor(v * 12)) },
+  105: { key: 'delayTime', scale: (v) => v },
+  112: { key: 'delayDepth', scale: (v) => v },
+  107: { key: 'delayWet', scale: (v) => v },
+  90: { key: 'reverbSubType', scale: (v) => Math.min(9, Math.floor(v * 10)) },
+  114: { key: 'reverbTime', scale: (v) => v },
+  115: { key: 'reverbDepth', scale: (v) => v },
+  110: { key: 'reverbWet', scale: (v) => v },
+  92: { key: 'modFxOn', scale: (v) => v >= 0.5 ? 1 : 0 },
+  94: { key: 'delayOn', scale: (v) => v >= 0.5 ? 1 : 0 },
+  95: { key: 'reverbOn', scale: (v) => v >= 0.5 ? 1 : 0 },
   41: { key: 'crossModDepth', scale: (v) => v },
-  43: { key: 'cutoff', scale: (v) => v },
-  44: { key: 'resonance', scale: (v) => v },
-  54: { key: 'multiShape', scale: (v) => v },
   80: { key: 'vco1Sync', scale: (v) => (v >= 0.5 ? 1 : 0) },
   81: { key: 'vco1Ring', scale: (v) => (v >= 0.5 ? 1 : 0) },
-  83: { key: 'keyTrack', scale: (v) => Math.floor(v * 2.99) },
-  84: { key: 'drive', scale: (v) => Math.floor(v * 2.99) },
 };
 
 export function getMultiTypeLabel(mode: number, type: number): string {
@@ -221,7 +253,10 @@ export function formatParamValue(key: ParamKey, val: number, params?: SynthParam
     case 'voiceMode':
       return VOICE_MODE_NAMES[Math.round(val) & 3];
     case 'voiceModeDepth':
-      if (params?.voiceMode === 2) return CHORD_LABELS[Math.min(5, Math.floor(val * 5.99))];
+      if (params?.voiceMode === 0) return val <= 0 ? 'POLY' : `DUO ${Math.round(val * 1023)}`;
+      if (params?.voiceMode === 1) return `${Math.round(val * 50)} ct`;
+      if (params?.voiceMode === 2) return CHORD_LABELS[Math.min(14, Math.floor(val * 14.99))];
+      if (params?.voiceMode === 3) return ARP_TYPE_NAMES[Math.min(12, Math.floor(val * 12.99))];
       return `${Math.round(val * 1023)}`;
     case 'drive':
       return DRIVE_LABELS[Math.round(val) % 3];

@@ -44,6 +44,9 @@ public:
     float process(float freqHz, VcoWave wave, float shape, bool hardSyncReset, float driftCents = 0.0f) noexcept {
         const float driftedFreq = freqHz * std::exp2(driftCents * (1.0f / 1200.0f));
         const float dt = std::clamp(driftedFreq * invSampleRate_, 0.00001f, 0.48f);
+        // The public logue SDK exposes Shape with 10-bit resolution.
+        const float s = std::clamp(std::round(std::clamp(shape, 0.0f, 1.0f) * 1023.0f) * (1.0f / 1023.0f),
+                                  0.0f, 1.0f);
 
         if (hardSyncReset) {
             phase_ = 0.0f;
@@ -57,8 +60,6 @@ public:
             lastWrap_ = true;
         }
         (void)prevPhase;
-
-        const float s = std::clamp(shape, 0.0f, 1.0f);
 
         switch (wave) {
             case VcoWave::Square: {
