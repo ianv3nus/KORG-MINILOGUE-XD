@@ -8,6 +8,7 @@
 #include "../Filter/VCF.hpp"
 #include "../Envelopes/Envelopes.hpp"
 #include "../LFO/LFO.hpp"
+#include "../Tuning/Microtuning.hpp"
 
 namespace minilogue_xd {
 
@@ -63,75 +64,79 @@ struct SynthParams {
     VcoWave vco1Wave = VcoWave::Saw;
     int vco1Octave = 1; // 0..3 => -1..+2
     float vco1Pitch = 0.0f; // cents
-    float vco1Shape = 0.0f;
+    float vco1Shape = 0.14f;
     bool vco1Sync = false;
     bool vco1Ring = false;
 
     VcoWave vco2Wave = VcoWave::Saw;
     int vco2Octave = 1;
     float vco2Pitch = 7.0f; // cents
-    float vco2Shape = 0.0f;
+    float vco2Shape = 0.08f;
     float crossModDepth = 0.0f;
 
     MultiMode multiMode = MultiMode::VPM;
     int multiType = 0;
-    float multiShape = 0.35f;
+    float multiShape = 0.28f;
     float multiShiftShape = 0.5f;
-    std::array<float, 6> multiUserParams{};
+    std::array<float, 6> multiUserParams{0.25f, 0.2f, 0.5f, 0.5f, 0.5f, 0.5f};
 
     float mixVco1 = 0.85f;
-    float mixVco2 = 0.55f;
-    float mixMulti = 0.20f;
+    float mixVco2 = 0.62f;
+    float mixMulti = 0.18f;
 
-    float cutoff = 0.65f;
-    float resonance = 0.22f;
-    int drive = 0;      // 0, 1, 2
+    float cutoff = 0.58f;
+    float resonance = 0.26f;
+    int drive = 1;      // 0, 1, 2
     int keyTrack = 1;   // 0, 1, 2
     float filterVelocity = 0.35f;
 
     float ampAttack = 0.02f;
     float ampDecay = 0.42f;
     float ampSustain = 0.72f;
-    float ampRelease = 0.28f;
+    float ampRelease = 0.32f;
 
     float egAttack = 0.01f;
     float egDecay = 0.36f;
-    float egInt = 0.35f;
+    float egInt = 0.42f;
     int egTarget = 2; // 0: Pitch, 1: Pitch2, 2: Cutoff
 
     LfoWave lfoWave = LfoWave::Triangle;
     LfoMode lfoMode = LfoMode::Normal;
-    float lfoRate = 0.32f;
+    float lfoRate = 0.34f;
     float lfoInt = 0.0f;
     LfoTarget lfoTarget = LfoTarget::Cutoff;
     bool lfoKeySync = false;
     bool lfoVoiceSync = false;
 
-    bool modFxOn = false;
+    bool modFxOn = true;
     int modFxFamily = 0;
     int modFxSubType = 0;
     float modFxTime = 0.35f;
-    float modFxDepth = 0.50f;
-    float modFxWet = 0.45f;
+    float modFxDepth = 0.48f;
+    float modFxWet = 0.32f;
 
-    bool delayOn = false;
-    int delaySubType = 0;
-    float delayTime = 0.42f;
-    float delayDepth = 0.40f;
-    float delayWet = 0.30f;
+    bool delayOn = true;
+    int delaySubType = 4;
+    float delayTime = 0.38f;
+    float delayDepth = 0.38f;
+    float delayWet = 0.24f;
 
-    bool reverbOn = false;
+    bool reverbOn = true;
     int reverbSubType = 0;
-    float reverbTime = 0.45f;
-    float reverbDepth = 0.50f;
-    float reverbWet = 0.25f;
+    float reverbTime = 0.52f;
+    float reverbDepth = 0.55f;
+    float reverbWet = 0.24f;
 
     float pitchBend = 0.0f;
     float pitchBendRange = 2.0f;
     float joystickY = 0.0f;
+    int joyYPosTarget = 0;
+    int joyYNegTarget = 1;
     float aftertouch = 0.0f;
     float programTuningCents = 0.0f;
     int transposeSemitones = 0;
+    int microtuningId = 0;
+    int scaleKey = 0;
 };
 
 class VoiceManager {
@@ -270,6 +275,17 @@ public:
         const float oct2 = static_cast<float>(p.vco2Octave - 1) * 12.0f;
         const float pbSemi = p.pitchBend * p.pitchBendRange;
         const float baseTranspose = static_cast<float>(p.transposeSemitones) + p.programTuningCents * (1.0f / 100.0f);
+        const int tuningId = std::clamp(p.microtuningId, 0, static_cast<int>(kMicrotuningCents.size()) - 1);
+        const int scaleKey = ((p.scaleKey % 12) + 12) % 12;
+        const float joyY = std::clamp(p.joystickY, -1.0f, 1.0f);
+        const float joyCutoff = joyY > 0.0f && p.joyYPosTarget == 0 ? joyY * 2.5f :
+            (joyY < 0.0f && p.joyYNegTarget == 0 ? joyY * 2.5f : 0.0f);
+        const float joyLfo = joyY > 0.0f && p.joyYPosTarget == 1 ? joyY * 0.8f :
+            (joyY < 0.0f && p.joyYNegTarget == 1 ? -joyY * 0.8f : 0.0f);
+        const float joyCrossMod = joyY > 0.0f && p.joyYPosTarget == 2 ? joyY * 0.65f :
+            (joyY < 0.0f && p.joyYNegTarget == 2 ? -joyY * 0.65f : 0.0f);
+        const float joyShape = joyY > 0.0f && p.joyYPosTarget == 3 ? joyY * 0.5f : 0.0f;
+        const float effectiveLfoInt = std::clamp(p.lfoInt + joyLfo + p.aftertouch * 0.35f, 0.0f, 1.0f);
 
         for (size_t i = 0; i < kNumVoices; ++i) {
             auto& v = voices_[i];
@@ -297,30 +313,33 @@ public:
             const float egPitch2Semi = (p.egTarget == 1) ? (modEgVal * p.egInt * 24.0f) : 0.0f;
             const float egCutOct = (p.egTarget == 2) ? (modEgVal * p.egInt * 4.5f) : 0.0f;
 
-            const float lfoPitchSemi = (p.lfoTarget == LfoTarget::Pitch) ? (lfoVal * p.lfoInt * 7.0f) : 0.0f;
-            const float lfoShape = (p.lfoTarget == LfoTarget::Shape) ? (lfoVal * p.lfoInt * 0.45f) : 0.0f;
-            const float lfoCutOct = (p.lfoTarget == LfoTarget::Cutoff) ? (lfoVal * p.lfoInt * 3.5f) : 0.0f;
+            const float lfoPitchSemi = (p.lfoTarget == LfoTarget::Pitch) ? (lfoVal * effectiveLfoInt * 7.0f) : 0.0f;
+            const float lfoShape = (p.lfoTarget == LfoTarget::Shape) ? (lfoVal * effectiveLfoInt * 0.45f) : 0.0f;
+            const float lfoCutOct = (p.lfoTarget == LfoTarget::Cutoff) ? (lfoVal * effectiveLfoInt * 3.5f) : 0.0f;
 
             // Control-rate parameter slewing prevents zipper noise in envelope and
             // modulation sweeps. Per-sample slew remains below the 48 kHz domain
             // used by the original logue DSP family.
             v.smoothedCutoff += (p.cutoff - v.smoothedCutoff) * 0.0025f;
             v.smoothedResonance += (p.resonance - v.smoothedResonance) * 0.0040f;
-            v.smoothedVco1Shape += ((p.vco1Shape + lfoShape) - v.smoothedVco1Shape) * 0.0080f;
-            v.smoothedVco2Shape += ((p.vco2Shape + lfoShape) - v.smoothedVco2Shape) * 0.0080f;
-            v.smoothedCrossMod += (p.crossModDepth - v.smoothedCrossMod) * 0.0060f;
+            v.smoothedVco1Shape += ((p.vco1Shape + lfoShape + joyShape) - v.smoothedVco1Shape) * 0.0080f;
+            v.smoothedVco2Shape += ((p.vco2Shape + lfoShape + joyShape) - v.smoothedVco2Shape) * 0.0080f;
+            v.smoothedCrossMod += (p.crossModDepth + joyCrossMod - v.smoothedCrossMod) * 0.0060f;
             v.smoothedMixVco1 += (p.mixVco1 - v.smoothedMixVco1) * 0.0080f;
             v.smoothedMixVco2 += (p.mixVco2 - v.smoothedMixVco2) * 0.0080f;
             v.smoothedMixMulti += (p.mixMulti - v.smoothedMixMulti) * 0.0080f;
 
-            const float note1 = v.currentNote + baseTranspose + oct1 + p.vco1Pitch * 0.01f + pbSemi + egPitchSemi + lfoPitchSemi;
+            const int pitchClass = (static_cast<int>(std::lround(v.currentNote)) - scaleKey + 12) % 12;
+            const float tuningCents = kMicrotuningCents[static_cast<size_t>(tuningId)][static_cast<size_t>(pitchClass)];
+            const float tunedNote = v.currentNote + tuningCents * 0.01f;
+            const float note1 = tunedNote + baseTranspose + oct1 + p.vco1Pitch * 0.01f + pbSemi + egPitchSemi + lfoPitchSemi;
             const float freq1 = 440.0f * std::exp2((note1 - 69.0f) * (1.0f / 12.0f));
 
             const float s1 = v.vco1.process(freq1, p.vco1Wave, v.smoothedVco1Shape, false, analogDrift);
 
             // Cross Mod: VCO 1 modulates VCO 2 pitch
             const float crossSemi = s1 * v.smoothedCrossMod * v.smoothedCrossMod * 28.0f;
-            const float note2 = v.currentNote + baseTranspose + oct2 + p.vco2Pitch * 0.01f + pbSemi + egPitchSemi + egPitch2Semi + lfoPitchSemi + crossSemi;
+            const float note2 = tunedNote + baseTranspose + oct2 + p.vco2Pitch * 0.01f + pbSemi + egPitchSemi + egPitch2Semi + lfoPitchSemi + crossSemi;
             const float freq2 = 440.0f * std::exp2((note2 - 69.0f) * (1.0f / 12.0f));
 
             // Hard sync is master-to-slave: VCO1 completing a cycle resets VCO2.
@@ -330,8 +349,8 @@ public:
                 s2 = (s1 * s2) * 1.45f;
             }
 
-            const float multiFreq = 440.0f * std::exp2((v.currentNote + baseTranspose + pbSemi + egPitchSemi + lfoPitchSemi - 69.0f) * (1.0f / 12.0f));
-            const float quantizedMultiShape = std::round(std::clamp(p.multiShape + lfoShape, 0.0f, 1.0f) * 1023.0f) * (1.0f / 1023.0f);
+            const float multiFreq = 440.0f * std::exp2((tunedNote + baseTranspose + pbSemi + egPitchSemi + lfoPitchSemi - 69.0f) * (1.0f / 12.0f));
+            const float quantizedMultiShape = std::round(std::clamp(p.multiShape + lfoShape + joyShape, 0.0f, 1.0f) * 1023.0f) * (1.0f / 1023.0f);
             const float sM = v.multi.process(multiFreq, p.multiMode, p.multiType, quantizedMultiShape, p.multiShiftShape, p.multiUserParams);
 
             // Per-voice Mixer with soft headroom saturation
@@ -340,7 +359,7 @@ public:
             const float velCutOct = (v.velocity - 0.5f) * p.filterVelocity * 2.5f;
             const float filtered = v.vcf.process(mixed, v.smoothedCutoff, v.smoothedResonance,
                                                  p.drive, p.keyTrack, v.midiNote,
-                                                 egCutOct, lfoCutOct, velCutOct);
+                                                 egCutOct, lfoCutOct + joyCutoff, velCutOct);
 
             sum += filtered * amp * (0.35f + v.velocity * 0.65f) * v.voiceGain;
         }
@@ -371,7 +390,7 @@ private:
         v.voiceGain = 1.0f;
         v.ampEg.noteOn(true);
         v.modEg.trigger();
-        if (p.lfoKeySync || p.lfoMode == LfoMode::OneShot) {
+        if (p.lfoKeySync || p.lfoVoiceSync || p.lfoMode == LfoMode::OneShot) {
             v.lfo.reset(p.lfoMode == LfoMode::OneShot);
         }
     }

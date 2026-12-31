@@ -65,6 +65,7 @@ export interface SynthParams {
   lfoInt: number;
   lfoTarget: number;        // 0: Pitch, 1: Shape, 2: Cutoff
   lfoKeySync: number;
+  lfoVoiceSync: number;
 
   // Effects
   modFxOn: number;

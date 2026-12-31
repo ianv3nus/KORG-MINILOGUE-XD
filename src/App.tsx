@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FolderOpen, Power, SlidersHorizontal } from 'lucide-react';
 import { MiniloguePanel } from './components/MiniloguePanel';
 import { MidiSettingsDrawer } from './components/MidiSettingsDrawer';

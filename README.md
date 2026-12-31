@@ -2,10 +2,10 @@
 
 ## Estructura del proyecto
 
-- **`Core/`**: Motor DSP compartido en C++20, independiente de sistema operativo e interfaz. Sus algoritmos son aproximaciones propias; los parámetros y comportamientos funcionales se contrastan con el manual del fabricante.
-- **`public/worklet/minilogue-xd-processor.js`**: Procesador `AudioWorklet` de la app Web. Su código DSP todavía está implementado por separado del núcleo C++; no es una réplica bit a bit.
-- **`src/`**: Interfaz hardware fiel al Korg minilogue xd (panel de aluminio anodizado, moldura trasera de madera, pantalla OLED con osciloscopio en vivo, pantalla Multi Engine de 6 caracteres, controles rotativos táctiles, conmutadores metálicos, joystick de 2 ejes, secuenciador polifónico de 16 pasos con 4 pistas de Motion Sequence, teclado de 37 teclas, gestión de presets con import/export JSON compartido, Web MIDI, microafinación y modo PWA sin conexión).
-- **`Desktop/`**: Wrapper JUCE 8 para Standalone y plugin VST3 (`Desktop/VST3/PluginProcessor.cpp`).
+- **`Core/`**: Motor DSP compartido en C++20, independiente de sistema operativo e interfaz, con un único mapeo de parámetros reutilizado por Web y JUCE. Sus algoritmos son aproximaciones propias; los parámetros y comportamientos funcionales se contrastan con el manual del fabricante.
+- **`public/worklet/minilogue-xd-processor.js`**: Adaptador `AudioWorklet` fino. El DSP de Web corre en WebAssembly compilado desde `Core/`, el mismo motor C++20 que Standalone y VST3.
+- **`src/`**: Interfaz hardware fiel al Korg minilogue xd (panel de aluminio anodizado, moldura trasera de madera, pantalla OLED con osciloscopio en vivo, pantalla Multi Engine de 6 caracteres, controles rotativos táctiles, conmutadores metálicos, joystick de 2 ejes, secuenciador polifónico de 16 pasos con 4 pistas de Motion Sequence, teclado de 37 teclas, gestión de presets con import/export JSON compartido, Web MIDI, microafinación y modo PWA sin conexión). `factoryPresets200.json` es el banco fuente de los 200 programas de fábrica.
+- **`Desktop/`**: Wrapper JUCE 8 para Standalone y plugin VST3 (`Desktop/VST3/PluginProcessor.cpp`); el plugin expone y carga los mismos 200 programas.
 - **`Web/WASM/`**: Bindings de Emscripten y script de compilación para el motor C++20 a WebAssembly.
 - **`Tests/DSP/run_dsp_tests.cpp`**: Suite de pruebas unitarias C++20 para afinación, polifonía de 4 voces, SYNC/RING/CROSS MOD, Multi Engine, estabilidad del filtro/Drive y cola de efectos estéreo.
 - **`.github/workflows/build-multiplatform.yml`**: Workflow CI para ejecutar pruebas DSP y compilar Web, Windows (Standalone + VST3) y macOS (Standalone + VST3).
@@ -19,5 +19,5 @@
 
 ## Estado de compilación en este entorno
 
-- **Probado y ejecutado aquí**: Aplicación Web PWA (`AudioWorklet` + React + Vite) y suite nativa C++20 (`g++ -std=c++20`).
-- **Configurado vía CI (sin toolchain instalado en este contenedor)**: binarios JUCE Standalone/VST3 (Windows/macOS), WebAssembly con `emcc`, y apps nativas Android/iOS.
+- **Probado y ejecutado aquí**: Aplicación Web PWA (`AudioWorklet` + WebAssembly + React + Vite) y suite nativa C++20 (`g++ -std=c++20`).
+- **Configurado vía CI**: binarios JUCE Standalone/VST3 (Windows/macOS), WebAssembly con `emcc`, y apps nativas Android/iOS.

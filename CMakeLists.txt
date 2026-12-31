@@ -31,10 +31,12 @@ if(BUILD_JUCE_TARGETS)
         FORMATS VST3 Standalone
         PRODUCT_NAME "minilogue xd"
     )
+    juce_add_binary_data(MinilogueXDPresetData SOURCES src/synth/factoryPresets200.json)
     target_sources(MinilogueXDPlugin PRIVATE Desktop/VST3/PluginProcessor.cpp)
     target_link_libraries(MinilogueXDPlugin
         PRIVATE
             minilogue_xd_core
+            MinilogueXDPresetData
             juce::juce_audio_utils
             juce::juce_dsp
         PUBLIC

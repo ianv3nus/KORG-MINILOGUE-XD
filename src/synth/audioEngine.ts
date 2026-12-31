@@ -14,7 +14,6 @@ export class MinilogueAudioEngine {
   private masterGain: GainNode | null = null;
   private isInitializing = false;
   private pendingParams: Partial<SynthParams> | null = null;
-  private midiAccess: MIDIAccess | null = null;
   private selectedMidiId: string = 'all';
 
   public onVoicesChange?: (mask: boolean[], peak: number) => void;
@@ -34,18 +33,35 @@ export class MinilogueAudioEngine {
     }
     if (this.isInitializing) return false;
     this.isInitializing = true;
+    let readyTimeout: number | null = null;
 
     try {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       const ctx = new AudioCtx({ latencyHint: 'interactive' });
       this.ctx = ctx;
 
+      const wasmResponse = await fetch('/wasm/minilogue_xd_dsp.wasm');
+      if (!wasmResponse.ok) {
+        throw new Error(`No se pudo cargar el DSP WASM (${wasmResponse.status})`);
+      }
+      const wasmBinary = await wasmResponse.arrayBuffer();
       await ctx.audioWorklet.addModule('/worklet/minilogue-xd-processor.js');
       const node = new AudioWorkletNode(ctx, 'minilogue-xd-processor', {
         numberOfInputs: 0,
         numberOfOutputs: 1,
         outputChannelCount: [2],
+        processorOptions: { wasmBinary },
       });
+      let resolveReady: () => void = () => {};
+      let rejectReady: (error: Error) => void = () => {};
+      const workletReady = new Promise<void>((resolve, reject) => {
+        resolveReady = resolve;
+        rejectReady = reject;
+      });
+      readyTimeout = window.setTimeout(
+        () => rejectReady(new Error('Tiempo de espera agotado al cargar el DSP WASM')),
+        15000
+      );
 
       const masterGain = ctx.createGain();
       masterGain.gain.value = 1.0;
@@ -59,15 +75,27 @@ export class MinilogueAudioEngine {
       analyser.connect(ctx.destination);
 
       node.port.onmessage = (e) => {
+        if (e.data?.type === 'ready') {
+          resolveReady();
+          return;
+        }
+        if (e.data?.type === 'error') {
+          rejectReady(new Error(e.data.message));
+          return;
+        }
         if (typeof e.data === 'number') {
           const m = e.data;
           this.onVoicesChange?.([(m & 1) !== 0, (m & 2) !== 0, (m & 4) !== 0, (m & 8) !== 0], 0);
         }
       };
+      node.onprocessorerror = () => rejectReady(new Error('El procesador de audio WASM dejó de funcionar'));
 
       this.worklet = node;
       this.masterGain = masterGain;
       this.analyser = analyser;
+      await workletReady;
+      window.clearTimeout(readyTimeout);
+      readyTimeout = null;
 
       if (initialParams) {
         this.pushAllParams(initialParams);
@@ -83,6 +111,15 @@ export class MinilogueAudioEngine {
       return true;
     } catch (err) {
       console.error('AudioWorklet init error:', err);
+      if (readyTimeout !== null) window.clearTimeout(readyTimeout);
+      this.worklet?.disconnect();
+      this.masterGain?.disconnect();
+      this.analyser?.disconnect();
+      this.ctx?.close().catch(() => {});
+      this.ctx = null;
+      this.worklet = null;
+      this.masterGain = null;
+      this.analyser = null;
       this.isInitializing = false;
       return false;
     }
@@ -148,7 +185,6 @@ export class MinilogueAudioEngine {
     }
     try {
       const access = await (navigator as unknown as { requestMIDIAccess: () => Promise<MIDIAccess> }).requestMIDIAccess();
-      this.midiAccess = access;
       const bindInputs = () => {
         const list: MidiDeviceInfo[] = [];
         access.inputs.forEach((input) => {

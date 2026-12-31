@@ -134,6 +134,7 @@ export const DEFAULT_PARAMS: SynthParams = {
   lfoInt: 0.0,
   lfoTarget: 2,
   lfoKeySync: 0,
+  lfoVoiceSync: 0,
 
   modFxOn: 1,
   modFxFamily: 0,

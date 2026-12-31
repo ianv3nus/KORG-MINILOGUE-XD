@@ -55,8 +55,10 @@ int main() {
         MinilogueXDEngine eng;
         eng.prepare(kSr);
         eng.params().mixVco1 = 1.0f; eng.params().mixVco2 = 0.0f; eng.params().mixMulti = 0.0f;
+        eng.params().vco1Shape = 0.0f;
         eng.params().voiceMode = VoiceMode::Poly; eng.params().voiceModeDepth = 0.0f;
         eng.params().cutoff = 1.0f; eng.params().resonance = 0.0f; eng.params().egInt = 0.0f;
+        eng.params().modFxOn = false; eng.params().delayOn = false; eng.params().reverbOn = false;
         eng.noteOn(69, 1.0f);
         eng.processStereo(pitchL.data(), pitchR.data(), kPitchSamples);
 

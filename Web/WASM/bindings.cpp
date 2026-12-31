@@ -1,59 +1,95 @@
-#include <emscripten/bind.h>
+#include <algorithm>
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <new>
+#include <emscripten/emscripten.h>
 #include "../../Core/AudioEngine/MinilogueXDEngine.hpp"
-#include "../../Core/MIDI/MidiEngine.hpp"
+#include "../../Core/Parameters/SynthParamAccess.hpp"
 
-using namespace emscripten;
 using namespace minilogue_xd;
 
-// Thin Emscripten WASM wrapper exposing the exact same C++20 MinilogueXDEngine
-// used by Desktop Standalone, VST3, Android, and iOS.
-class WasmMinilogueXD {
-public:
-    void prepare(float sampleRate) { engine_.prepare(sampleRate); }
-    void noteOn(int note, float vel) { engine_.noteOn(note, vel); }
-    void noteOff(int note) { engine_.noteOff(note); }
-    void allNotesOff() { engine_.allNotesOff(); }
+namespace {
 
-    void setParam(const std::string& key, float val) {
-        auto& p = engine_.params();
-        if (key == "masterLevel") p.masterLevel = val;
-        else if (key == "tempo") p.tempo = val;
-        else if (key == "cutoff") p.cutoff = val;
-        else if (key == "resonance") p.resonance = val;
-        else if (key == "drive") p.drive = static_cast<int>(val);
-        else if (key == "keyTrack") p.keyTrack = static_cast<int>(val);
-        else if (key == "vco1Shape") p.vco1Shape = val;
-        else if (key == "vco2Shape") p.vco2Shape = val;
-        else if (key == "crossModDepth") p.crossModDepth = val;
-        else if (key == "mixVco1") p.mixVco1 = val;
-        else if (key == "mixVco2") p.mixVco2 = val;
-        else if (key == "mixMulti") p.mixMulti = val;
-        else if (key == "ampAttack") p.ampAttack = val;
-        else if (key == "ampDecay") p.ampDecay = val;
-        else if (key == "ampSustain") p.ampSustain = val;
-        else if (key == "ampRelease") p.ampRelease = val;
-        else if (key == "egAttack") p.egAttack = val;
-        else if (key == "egDecay") p.egDecay = val;
-        else if (key == "egInt") p.egInt = val;
-        else if (key == "lfoRate") p.lfoRate = val;
-        else if (key == "lfoInt") p.lfoInt = val;
+constexpr size_t kMaxFrames = 512;
+
+struct WasmMinilogueXD {
+    MinilogueXDEngine engine;
+    std::array<float, kMaxFrames> left{};
+    std::array<float, kMaxFrames> right{};
+
+    bool setParam(const char* key, float value) noexcept {
+        return setSynthParam(engine.params(), key, value);
     }
 
-    void processBlock(uintptr_t ptrL, uintptr_t ptrR, size_t n) {
-        engine_.processStereo(reinterpret_cast<float*>(ptrL), reinterpret_cast<float*>(ptrR), n);
+    void process(size_t frames) noexcept {
+        const size_t count = std::min(frames, kMaxFrames);
+        engine.processStereo(left.data(), right.data(), count);
+        if (frames > count) {
+            std::fill(left.begin() + static_cast<std::ptrdiff_t>(count), left.end(), 0.0f);
+            std::fill(right.begin() + static_cast<std::ptrdiff_t>(count), right.end(), 0.0f);
+        }
     }
 
-private:
-    MinilogueXDEngine engine_;
+    int activeVoiceMask() const noexcept {
+        const auto active = engine.getActiveVoiceMask();
+        int mask = 0;
+        for (size_t i = 0; i < active.size(); ++i) {
+            if (active[i]) mask |= 1 << i;
+        }
+        return mask;
+    }
 };
 
-EMSCRIPTEN_BINDINGS(minilogue_xd_wasm) {
-    class_<WasmMinilogueXD>("WasmMinilogueXD")
-        .constructor<>()
-        .function("prepare", &WasmMinilogueXD::prepare)
-        .function("noteOn", &WasmMinilogueXD::noteOn)
-        .function("noteOff", &WasmMinilogueXD::noteOff)
-        .function("allNotesOff", &WasmMinilogueXD::allNotesOff)
-        .function("setParam", &WasmMinilogueXD::setParam)
-        .function("processBlock", &WasmMinilogueXD::processBlock);
+} // namespace
+
+extern "C" {
+
+EMSCRIPTEN_KEEPALIVE WasmMinilogueXD* minilogue_xd_create(float sampleRate) {
+    auto* synth = new (std::nothrow) WasmMinilogueXD();
+    if (synth != nullptr) synth->engine.prepare(sampleRate);
+    return synth;
+}
+
+EMSCRIPTEN_KEEPALIVE void minilogue_xd_destroy(WasmMinilogueXD* synth) {
+    delete synth;
+}
+
+EMSCRIPTEN_KEEPALIVE int minilogue_xd_set_param(WasmMinilogueXD* synth, const char* key, float value) {
+    return synth != nullptr && synth->setParam(key, value) ? 1 : 0;
+}
+
+EMSCRIPTEN_KEEPALIVE void minilogue_xd_note_on(WasmMinilogueXD* synth, int note, float velocity) {
+    if (synth != nullptr) synth->engine.noteOn(note, velocity);
+}
+
+EMSCRIPTEN_KEEPALIVE void minilogue_xd_note_off(WasmMinilogueXD* synth, int note) {
+    if (synth != nullptr) synth->engine.noteOff(note);
+}
+
+EMSCRIPTEN_KEEPALIVE void minilogue_xd_all_notes_off(WasmMinilogueXD* synth) {
+    if (synth != nullptr) synth->engine.allNotesOff();
+}
+
+EMSCRIPTEN_KEEPALIVE void minilogue_xd_all_sound_off(WasmMinilogueXD* synth) {
+    if (synth != nullptr) synth->engine.allSoundOff();
+}
+
+EMSCRIPTEN_KEEPALIVE void minilogue_xd_process(WasmMinilogueXD* synth, size_t frames) {
+    if (synth != nullptr) synth->process(frames);
+}
+
+EMSCRIPTEN_KEEPALIVE uintptr_t minilogue_xd_left_buffer(const WasmMinilogueXD* synth) {
+    return synth == nullptr ? 0 : reinterpret_cast<uintptr_t>(synth->left.data());
+}
+
+EMSCRIPTEN_KEEPALIVE uintptr_t minilogue_xd_right_buffer(const WasmMinilogueXD* synth) {
+    return synth == nullptr ? 0 : reinterpret_cast<uintptr_t>(synth->right.data());
+}
+
+EMSCRIPTEN_KEEPALIVE int minilogue_xd_active_voice_mask(const WasmMinilogueXD* synth) {
+    return synth == nullptr ? 0 : synth->activeVoiceMask();
+}
+
 }

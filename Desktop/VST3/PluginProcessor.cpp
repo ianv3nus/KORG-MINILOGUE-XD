@@ -1,14 +1,20 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "../../Core/AudioEngine/MinilogueXDEngine.hpp"
 #include "../../Core/MIDI/MidiEngine.hpp"
+#include "../../Core/Parameters/SynthParamAccess.hpp"
 #include <array>
+#include <atomic>
+#include <utility>
+#include "BinaryData.h"
 
 // JUCE 8 VST3 & Standalone wrapper hosting the exact shared C++20 MinilogueXDEngine.
 class MinilogueXDProcessor final : public juce::AudioProcessor {
 public:
     MinilogueXDProcessor()
         : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
-          parameters(*this, nullptr, "PARAMETERS", createParameterLayout()) {}
+          parameters(*this, nullptr, "PARAMETERS", createParameterLayout()) {
+        setCurrentProgram(0);
+    }
 
     const juce::String getName() const override { return "minilogue xd"; }
     bool acceptsMidi() const override { return true; }
@@ -16,10 +22,24 @@ public:
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 4.0; }
 
-    int getNumPrograms() override { return 500; }
-    int getCurrentProgram() override { return currentProgram_; }
-    void setCurrentProgram(int idx) override { currentProgram_ = juce::jlimit(0, 499, idx); }
-    const juce::String getProgramName(int idx) override { return "Program " + juce::String(idx + 1); }
+    int getNumPrograms() override { return 200; }
+    int getCurrentProgram() override { return currentProgram_.load(std::memory_order_relaxed); }
+    void setCurrentProgram(int idx) override {
+        const auto& presets = factoryPresets();
+        if (!presets.isArray() || presets.size() == 0) {
+            juce::Logger::writeToLog("minilogue xd factory preset bank is unavailable");
+            return;
+        }
+        const int program = juce::jlimit(0, juce::jmin(199, presets.size() - 1), idx);
+        currentProgram_.store(program, std::memory_order_relaxed);
+        syncParametersFromEngine(factoryPresetParams()[static_cast<size_t>(program)]);
+        pendingProgram_.store(program, std::memory_order_release);
+    }
+    const juce::String getProgramName(int idx) override {
+        const auto& presets = factoryPresets();
+        if (!presets.isArray() || idx < 0 || idx >= presets.size()) return {};
+        return presets[idx].getProperty("name", juce::var()).toString();
+    }
     void changeProgramName(int, const juce::String&) override {}
 
     void prepareToPlay(double sampleRate, int) override {
@@ -32,6 +52,10 @@ public:
 
     void processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) override {
         juce::ScopedNoDenormals noDenormals;
+        const int pendingProgram = pendingProgram_.exchange(-1, std::memory_order_acq_rel);
+        if (pendingProgram >= 0) {
+            engine_.params() = factoryPresetParams()[static_cast<size_t>(pendingProgram)];
+        }
         syncEngineFromParameters();
 
         // Sync tempo from DAW host playhead
@@ -59,7 +83,7 @@ public:
     void getStateInformation(juce::MemoryBlock& dest) override {
         juce::MemoryOutputStream stream(dest, false);
         stream.writeInt(1);
-        stream.writeInt(currentProgram_);
+        stream.writeInt(currentProgram_.load(std::memory_order_relaxed));
         for (const auto& key : parameterIds()) {
             stream.writeFloat(static_cast<float>(*parameters.getRawParameterValue(key)));
         }
@@ -70,16 +94,45 @@ public:
             juce::Logger::writeToLog("Unsupported minilogue xd plugin state format");
             return;
         }
-        currentProgram_ = juce::jlimit(0, 499, stream.readInt());
+        setCurrentProgram(stream.readInt());
         for (const auto& key : parameterIds()) {
             if (auto* parameter = parameters.getParameter(key)) {
                 parameter->setValueNotifyingHost(stream.readFloat());
             }
         }
-        syncEngineFromParameters();
     }
 
 private:
+    static const juce::var& factoryPresets() {
+        static const juce::var presets = juce::JSON::parse(
+            juce::String::fromUTF8(BinaryData::factoryPresets200_json, BinaryData::factoryPresets200_jsonSize));
+        return presets;
+    }
+
+    static const std::array<minilogue_xd::SynthParams, 200>& factoryPresetParams() {
+        static const auto presets = [] {
+            std::array<minilogue_xd::SynthParams, 200> result{};
+            const auto& bank = factoryPresets();
+            if (!bank.isArray()) return result;
+            const int count = juce::jmin(200, bank.size());
+            for (int i = 0; i < count; ++i) {
+                const auto* preset = bank[i].getDynamicObject();
+                if (preset == nullptr) continue;
+                for (const auto& property : preset->getProperties()) {
+                    const auto key = property.name.toString();
+                    if (key == "slot" || key == "name" || key == "category") continue;
+                    if (!property.value.isInt() && !property.value.isInt64() && !property.value.isDouble()) continue;
+                    if (!minilogue_xd::setSynthParam(result[static_cast<size_t>(i)], key.toRawUTF8(),
+                            static_cast<float>(static_cast<double>(property.value)))) {
+                        juce::Logger::writeToLog(juce::String("Unsupported factory preset parameter: ") + key);
+                    }
+                }
+            }
+            return result;
+        }();
+        return presets;
+    }
+
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout() {
         juce::AudioProcessorValueTreeState::ParameterLayout layout;
         const auto normal = [] (const juce::String& name, float defaultValue) {
@@ -132,6 +185,28 @@ private:
         return ids;
     }
 
+    void syncParametersFromEngine(const minilogue_xd::SynthParams& p) {
+        const std::array<std::pair<const char*, float>, 30> values{{
+            {"masterLevel", p.masterLevel}, {"tempo", p.tempo / 240.0f},
+            {"portamento", p.portamento}, {"vco1Shape", p.vco1Shape},
+            {"vco2Shape", p.vco2Shape}, {"crossModDepth", p.crossModDepth},
+            {"mixVco1", p.mixVco1}, {"mixVco2", p.mixVco2}, {"mixMulti", p.mixMulti},
+            {"cutoff", p.cutoff}, {"resonance", p.resonance}, {"filterVelocity", p.filterVelocity},
+            {"ampAttack", p.ampAttack}, {"ampDecay", p.ampDecay}, {"ampSustain", p.ampSustain},
+            {"ampRelease", p.ampRelease}, {"egAttack", p.egAttack}, {"egDecay", p.egDecay},
+            {"egIntensity", (p.egInt + 1.0f) * 0.5f}, {"lfoRate", p.lfoRate},
+            {"lfoIntensity", p.lfoInt}, {"modFxTime", p.modFxTime}, {"modFxDepth", p.modFxDepth},
+            {"modFxWet", p.modFxWet}, {"delayTime", p.delayTime}, {"delayDepth", p.delayDepth},
+            {"delayWet", p.delayWet}, {"reverbTime", p.reverbTime}, {"reverbDepth", p.reverbDepth},
+            {"reverbWet", p.reverbWet}
+        }};
+        for (const auto& [id, value] : values) {
+            if (auto* parameter = parameters.getParameter(id)) {
+                parameter->setValueNotifyingHost(parameter->convertTo0to1(value));
+            }
+        }
+    }
+
     void syncEngineFromParameters() noexcept {
         engine_.params().masterLevel = *parameters.getRawParameterValue("masterLevel");
         engine_.params().tempo = 240.0f * *parameters.getRawParameterValue("tempo");
@@ -165,7 +240,8 @@ private:
         engine_.params().reverbWet = *parameters.getRawParameterValue("reverbWet");
     }
 
-    int currentProgram_ = 0;
+    std::atomic<int> currentProgram_{0};
+    std::atomic<int> pendingProgram_{-1};
     minilogue_xd::MinilogueXDEngine engine_;
     minilogue_xd::MidiEngine midiEngine_;
     juce::AudioProcessorValueTreeState parameters;
