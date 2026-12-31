@@ -1,0 +1,6 @@
+{
+  "name": "minilogue xd",
+  "description": "Emulación multiplataforma del sintetizador híbrido analógico/digital Korg minilogue xd con motor DSP compartido de 4 voces, Multi Engine (Noise/VPM/User), efectos estéreo, secuenciador polifónico de 16 pasos y Motion Sequence.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,1146 @@
+Informe técnico: emulación integral del Korg minilogue xd
+Objetivo: desarrollar una emulación instrumental completa del Korg minilogue xd, no simplemente un sintetizador analógico de cuatro voces con una interfaz parecida. La emulación debe reproducir su arquitectura de generación sonora, comportamiento de osciladores, filtros, envolventes, modulación, secuenciador, efectos, controles, respuesta dinámica y funcionamiento musical.
+
+La referencia será el Korg minilogue xd con teclado de 37 teclas, incluyendo el motor digital Multi Engine y sus efectos. El XD Module comparte el motor de sonido, por lo que también debe quedar cubierto por el diseño.
+
+Hay una distinción técnica fundamental: podemos especificar con precisión la arquitectura, los parámetros, los rangos documentados y el comportamiento funcional. Sin mediciones de audio del instrumento original, capturas de sus señales internas o código de sus DSP propietarios, no sería honesto presentar coeficientes internos, curvas de filtro o algoritmos propietarios como si estuvieran confirmados. El informe separa las características documentadas de las calibraciones que deben reproducirse mediante medición.
+1. Arquitectura general y flujo de señal
+El diagrama oficial establece cuatro voces independientes. Cada voz tiene su propia cadena de síntesis; las cuatro salidas se mezclan y pasan por los efectos digitales estéreo. No es una arquitectura de dos osciladores compartidos por todas las notas: cada voz tiene sus propios dos VCO y su propio Multi Engine. 
+cdn.korg.com+1
+
+Arquitectura completa
+Asignador de voces
+
+POLY · UNISON · CHORD · ARP/LATCH
+
+Voz 1
+
+VCO 1 + VCO 2
+
+Multi Engine
+
+Mezclador
+
+VCF + VCA
+
+EG + LFO
+
+
+Voz 2
+
+VCO 1 + VCO 2
+
+Multi Engine
+
+Mezclador
+
+VCF + VCA
+
+EG + LFO
+
+
+Voz 3
+
+VCO 1 + VCO 2
+
+Multi Engine
+
+Mezclador
+
+VCF + VCA
+
+EG + LFO
+
+
+Voz 4
+
+VCO 1 + VCO 2
+
+Multi Engine
+
+Mezclador
+
+VCF + VCA
+
+EG + LFO
+
+
+
+Mezclador de cuatro voces
+
+Procesamiento de efectos digitales estéreo
+
+Modulación + Delay + Reverb
+
+Salida estéreo L/R
+
+
+El orden esencial que hay que respetar es:
+1. Generación de VCO 1, VCO 2 y Multi Engine por voz.
+2. Procesamiento de forma de onda y modulación de osciladores.
+3. Mezcla de las tres fuentes.
+4. Filtro analógico modelado.
+5. Amplificador controlado por envolvente.
+6. Mezcla de las cuatro voces.
+7. Efectos digitales estéreo.
+Los efectos no deben colocarse individualmente después de cada oscilador. El diagrama oficial sitúa el bloque de efectos después del mezclador de voces. 
+cdn.korg.com+1
+
+2. Motor de voces y asignación de polifonía
+La emulación debe tener exactamente cuatro voces simultáneas en modo POLY.
+
+Cada voz debe mantener un estado independiente:
+- Frecuencia y fase de VCO 1.
+- Frecuencia y fase de VCO 2.
+- Fase y estado del Multi Engine.
+- Estado de SYNC y RING.
+- Envolvente de amplitud.
+- Envolvente de modulación.
+- Estado del LFO.
+- Estado del filtro.
+- Nota MIDI, velocity y gate.
+- Estado de liberación de nota.
+- Modulación asignada a esa voz.
+Asignación de voces:
+Modo	Comportamiento que debe reproducirse
+POLY	Hasta cuatro notas independientes.
+UNISON	Las voces se combinan para una interpretación unísona.
+CHORD	Reproduce acordes determinados por la nota y el ajuste de profundidad del modo.
+ARP/LATCH	Arpegiador y retención de notas.
+No alcanza con limitar el instrumento a cuatro notas. Hay que reproducir el comportamiento de reasignación cuando llega una quinta nota, el tratamiento de notas sostenidas, el Note Off y las transiciones entre voces.
+
+El parámetro VOICE MODE DEPTH tiene que controlar el comportamiento correspondiente a cada modo, no ser un control genérico de volumen.
+3. VCO 1 y VCO 2: osciladores analógicos
+korgusshop.com
+
+
+Los dos VCO tienen las siguientes formas de onda:
+- SAW: diente de sierra.
+- TRIANGLE: triangular.
+- SQUARE: cuadrada.
+Cada uno cuenta con:
+- Selector de forma de onda.
+- Selector de octava.
+- PITCH.
+- SHAPE.
+VCO 1 incorpora los controles SYNC y RING. VCO 2 incorpora CROSS MOD DEPTH. La documentación oficial describe estos bloques y su interconexión. 
+KORG (Spain)+1
+
+3.1. Generación de onda
+No conviene implementar los VCO con tres osciladores matemáticos ideales sin más procesamiento. Eso produciría un sonido demasiado limpio, estático y ajeno a la respuesta de un sintetizador analógico.
+
+La emulación debe contemplar:
+
+Saw
+- Generación por acumulador de fase.
+- Corrección de aliasing mediante BLEP o equivalente.
+- Wave shaping dependiente del control SHAPE.
+- Variación de comportamiento entre voces.
+Triangle
+- Forma triangular con control de SHAPE.
+- Transiciones continuas al modificar el parámetro.
+- Antialiasing en toda la extensión del teclado.
+Square
+- Anchura de pulso variable.
+- Modificación de la forma de onda mediante SHAPE.
+- Corrección de discontinuidades al cambiar el pulso.
+La técnica DSP recomendada es un oscilador band-limited, con tablas de ondas por bandas o generación PolyBLEP/minBLEP. La elección debe validarse por su respuesta a notas agudas, barridos y modulación rápida.
+3.2. Afinación y estabilidad
+Los controles PITCH y OCTAVE deben tener comportamiento separado:
+- OCTAVE: desplazamiento de registro.
+- PITCH: afinación fina del oscilador.
+- La afinación de VCO 1 y VCO 2 debe ser independiente.
+- El ajuste de VCO 2 debe permitir intervalos musicales y desafinaciones.
+- La afinación debe mantenerse estable sin eliminar la ligera variación característica del modelo analógico.
+Para una reproducción convincente recomiendo introducir una pequeña deriva de afinación por voz, lenta y controlada, no una desafinación aleatoria a cada muestra. La cantidad debe ser calibrada contra el hardware real: no existe un valor oficial publicado que permita fijar su magnitud.
+3.3. SYNC
+El oscilador sincronizado debe reiniciar su ciclo en función del ciclo del oscilador maestro, manteniendo la relación de fase correspondiente.
+
+La emulación debe reproducir:
+- Reinicio de fase.
+- Armónicos generados por la sincronización.
+- Variación de timbre al mover PITCH.
+- Comportamiento en barridos.
+- Respuesta a SHAPE mientras SYNC está activo.
+No debe simularse SYNC sumando una onda adicional ni utilizando un simple efecto de modulación.
+3.4. RING MOD
+La documentación indica que VCO 1 modula en anillo a VCO 2 cuando se activa RING.
+
+La implementación de referencia es:
+\[
+y[n]=VCO1[n]\cdot VCO2[n]
+\]
+
+El nivel y la normalización deben calibrarse para que el resultado no pierda volumen de manera desproporcionada.
+
+El sonido resultante debe conservar las bandas laterales y componentes no armónicos que producen los timbres metálicos.
+3.5. CROSS MOD DEPTH
+Es un control de modulación cruzada: VCO 1 modula el tono de VCO 2. No debe confundirse con RING MOD, porque son dos procesos diferentes.
+\[
+f_2(t)=f_{2,0}\cdot 2^{\Delta p(t)/12}
+\]
+
+Donde \(\Delta p(t)\) representa la desviación de tono inducida por la modulación.
+
+La intensidad se controla con CROSS MOD DEPTH. Su comportamiento debe ser progresivo, sin saltos audibles ni cambios bruscos de volumen. 
+cdn.korg.com+1
+
+3.6. SHAPE
+SHAPE no debe convertirse en un control genérico de distorsión. Es un parámetro de modificación de la forma de onda del oscilador.
+
+Debe permitir la evolución de la forma de onda y responder a la modulación LFO cuando el destino correspondiente está seleccionado.
+
+Es fundamental que el sonido cambie de manera continua al mover el control, sin producir saltos de fase, clics ni interrupciones.
+4. MULTI ENGINE: el componente digital fundamental
+kmraudio.com
+
+
+El Multi Engine es una fuente digital independiente dentro de cada voz. Ofrece tres modos:
+1. NOISE.
+2. VPM.
+3. USR.
+No debe tratarse como un oscilador adicional de síntesis analógica. Su generación es digital, pero su salida entra en la misma cadena analógica de mezcla y filtrado que los VCO. 
+KORG (USA)+1
+
+4.1. Generador NOISE
+El equipo incluye cuatro tipos de ruido.
+
+La emulación debe incluir cuatro modelos seleccionables y reproducir sus diferencias espectrales.
+Tipo de ruido	Objetivo de emulación
+Ruido blanco	Espectro de potencia aproximadamente uniforme.
+Ruido coloreado	Distribución espectral modificada.
+Ruido filtrado	Variación de contenido espectral mediante filtrado digital.
+Ruido de carácter especial	Reproducción del cuarto modo original mediante comparación de muestras.
+La tabla describe categorías de implementación; no atribuye nombres comerciales a los cuatro tipos que no hayan sido comprobados en el manual.
+
+El generador debe tener:
+- Control TYPE.
+- Control SHAPE.
+- Nivel MULTI independiente.
+- Comportamiento por voz.
+- Reproducibilidad del ruido por nota cuando corresponda.
+La calidad de este bloque es importante para percusión, texturas, ataques y sonidos de viento.
+4.2. Oscilador VPM
+El VPM es uno de los bloques más importantes del minilogue xd.
+
+Korg lo describe como un oscilador de Variable Phase Modulation de dos operadores, con 16 tipos. Su arquitectura permite obtener timbres metálicos, armónicos complejos y sonidos que no se obtienen fácilmente con los VCO analógicos. 
+KORG (USA)+1
+
+
+Una estructura de dos operadores puede expresarse como:
+\[
+y(t)=\sin\left(2\pi f_c t + I\sin(2\pi f_m t)\right)
+\]
+
+Donde:
+- \(f_c\): frecuencia del operador portador.
+- \(f_m\): frecuencia del modulador.
+- \(I\): índice de modulación.
+La emulación debe contemplar:
+- 16 tipos de oscilador VPM.
+- Relación entre portadora y modulador.
+- Índice de modulación.
+- SHAPE.
+- RATIO OFFSET.
+- Control de afinación.
+- Respuesta de los parámetros a la nota MIDI.
+- Prevención de aliasing.
+El control SHAPE modifica el índice de modulación; SHIFT + SHAPE modifica RATIO OFFSET. El rango del índice varía según el tipo de oscilador. 
+cdn.korg.com+1
+
+
+Importante: no alcanza con crear 16 variaciones del mismo algoritmo cambiando el índice. Deben implementarse los distintos tipos de VPM, con sus relaciones y características propias.
+4.3. Osciladores USR
+El equipo incluye 16 ubicaciones de usuario para osciladores.
+
+La arquitectura permite cargar osciladores desarrollados por terceros mediante el SDK oficial de Korg. Cada oscilador se ejecuta con la polifonía del sintetizador y su señal atraviesa la cadena analógica de cada voz. 
+KORG (Argentina)+1
+
+
+Para la emulación se debe crear una arquitectura extensible:
+- 16 espacios de osciladores de usuario.
+- Carga de módulos de oscilador.
+- Parámetro SHAPE.
+- Hasta seis parámetros adicionales expuestos por programa.
+- Estado independiente por voz.
+- Persistencia de los parámetros del oscilador en el preset.
+- Control de estabilidad y consumo de CPU.
+No conviene limitar el sistema USR a una lista cerrada de formas de onda.
+4.4. SDK oficial y compatibilidad
+Korg publica el logue SDK en GitHub. La documentación incluye API para osciladores, efectos de modulación, delay y reverb. 
+GitHub+1
+
+
+Esto permite utilizar el SDK como referencia técnica para:
+- El modelo de parámetros.
+- El funcionamiento de los módulos de usuario.
+- La estructura de procesamiento por bloques.
+- La gestión de parámetros.
+- La separación entre osciladores y efectos.
+Sin embargo, el SDK no proporciona el código propietario completo del Multi Engine interno ni convierte automáticamente cualquier módulo de hardware en un plugin de escritorio compatible. La emulación debe implementar su propio motor de ejecución.
+5. MIXER: suma de fuentes
+anti-foundation.com
+
+
+Cada voz tiene tres controles de nivel:
+- VCO 1.
+- VCO 2.
+- MULTI.
+Los tres niveles se combinan antes del filtro.
+
+La emulación debe evitar una suma lineal que produzca clipping interno. Es necesario modelar el margen de mezcla y la saturación cuando las fuentes superan el nivel de funcionamiento normal.
+
+Recomendación DSP:
+- Mezcla por voz.
+- Nivel independiente para cada fuente.
+- Headroom interno.
+- Saturación no lineal calibrable.
+- Conservación del equilibrio entre fuentes.
+- Ausencia de normalización automática que altere el timbre al modificar un oscilador.
+No hay que normalizar siempre la mezcla a 0 dB: la interacción entre niveles del mixer y el filtro forma parte del sonido.
+6. VCF: filtro analógico
+musicradar.com
+
+
+El filtro es uno de los bloques más determinantes para conseguir una emulación convincente.
+
+Controles documentados:
+- CUTOFF.
+- RESONANCE.
+- DRIVE: 0 %, 50 % y 100 %.
+- KEYTRACK: 0 %, 50 % y 100 %.
+Korg confirma que la resonancia enfatiza los armónicos alrededor de la frecuencia de corte y que DRIVE tiene tres intensidades. KEYTRACK permite que el teclado modifique la frecuencia de corte. Al 100 %, una octava de diferencia en el teclado produce una octava de diferencia en el corte, tomando C4 como referencia. 
+cdn.korg.com+1
+
+6.1. Modelo del filtro
+La emulación debe utilizar un filtro pasa-bajos con respuesta no lineal, resonancia y comportamiento dinámico.
+
+No recomiendo utilizar simplemente un filtro digital de 24 dB/octava con una curva de resonancia agregada. No hay evidencia suficiente para afirmar que esa sea la topología exacta del minilogue xd.
+
+La solución de ingeniería debe ser un modelo de filtro analógico calibrable que permita ajustar:
+- Pendiente de atenuación.
+- Frecuencia de corte.
+- Resonancia.
+- Ganancia en resonancia.
+- Saturación interna.
+- Interacción entre resonancia y nivel de entrada.
+- Respuesta durante los barridos.
+- Estabilidad a altas resonancias.
+6.2. DRIVE
+El DRIVE no debe ser un simple plugin de distorsión ubicado después del filtro.
+
+Debe reproducir la saturación asociada a la etapa de drive del circuito del instrumento, incluyendo la interacción con el nivel de señal y el contenido armónico.
+
+Los tres estados documentados deben estar disponibles: 0 %, 50 % y 100 %.
+6.3. KEYTRACK
+Implementación:
+- 0 %: frecuencia de corte independiente de la nota.
+- 50 %: seguimiento parcial.
+- 100 %: seguimiento de una octava por cada octava de teclado.
+Debe estar centrado en C4, según la documentación del fabricante. 
+cdn.korg.com
+
+6.4. Velocity sobre el filtro
+El diagrama de bloques identifica velocity como entrada de modulación del VCF.
+
+La emulación debe incluir la influencia de la velocidad de interpretación sobre el filtro, con un parámetro configurable por programa. No debe confundirse con la sensibilidad de volumen.
+7. AMP EG: envolvente del amplificador
+La envolvente AMP EG tiene cuatro controles:
+- ATTACK.
+- DECAY.
+- SUSTAIN.
+- RELEASE.
+Su función es controlar la evolución del nivel de cada voz.
+gb.readly.com
+
+
+El comportamiento es ADSR:
+1. Note On: comienza el ataque.
+2. Ataque: sube hasta el nivel máximo.
+3. Decay: desciende hasta el nivel de sostenimiento.
+4. Sustain: mantiene el nivel mientras la nota permanece activa.
+5. Note Off: comienza el Release.
+6. Release: desciende hasta cero.
+El motor debe reproducir las cuatro etapas de forma continua y sin saltos.
+
+También debe contemplar:
+- Velocity.
+- Legato.
+- Retrigger.
+- Liberación de voces.
+- Reasignación de notas.
+- Cambios de programa.
+- Comportamiento en UNISON.
+Los valores internos de tiempo deben obtenerse de mediciones del instrumento. Los valores de los controles documentados llegan a 1023, pero eso no significa que el valor 1023 equivalga directamente a una cantidad lineal de segundos. 
+cdn.korg.com+1
+
+8. EG: envolvente de modulación
+El segundo generador de envolvente dispone de:
+- ATTACK.
+- DECAY.
+- EG INT.
+- TARGET.
+El TARGET tiene tres destinos:
+Destino	Acción
+PITCH	Modifica la afinación de VCO 1, VCO 2 y Multi Engine.
+PITCH 2	Modifica la afinación de VCO 2.
+CUTOFF	Modifica el corte del filtro.
+EG INT permite intensidad positiva y negativa, con rango documentado de −100 % a +100 %. 
+cdn.korg.com+1
+
+
+La implementación debe reproducir el efecto de la envolvente sobre el destino seleccionado, no añadir una envolvente adicional de uso general.
+
+Debe contemplar:
+- Ataque independiente.
+- Decay independiente.
+- Intensidad bipolar.
+- Retrigger.
+- Legato.
+- Aplicación simultánea a las fuentes correspondientes.
+- Cambios de destino sin discontinuidades.
+9. LFO
+gb.readly.com
+
+
+El LFO cuenta con:
+- WAVE: SQUARE, TRIANGLE, SAW.
+- MODE: 1-SHOT, NORMAL, BPM.
+- RATE.
+- INT.
+- TARGET: PITCH, SHAPE, CUTOFF.
+Su rango documentado en modo NORMAL y 1-SHOT es de 0,05 Hz a 28 Hz. En BPM se sincroniza con el tempo. El modo 1-SHOT detiene el LFO después de medio ciclo desde el inicio de la nota. 
+ManualsLib+1
+
+9.1. Formas de onda
+- SQUARE: modulación por escalones.
+- TRIANGLE: modulación cíclica ascendente y descendente.
+- SAW: modulación en rampa.
+9.2. Destinos
+PITCH: vibrato o modulación de afinación.
+
+SHAPE: modificación cíclica de la forma de onda de los osciladores.
+
+CUTOFF: modulación de frecuencia de corte, efecto wah.
+9.3. Sincronización
+El modo BPM debe ofrecer sincronización con el tempo del programa y con el reloj MIDI/DAW cuando corresponda.
+
+Debe contemplar subdivisiones rítmicas, reinicio de fase y comportamiento de las voces. Los parámetros LFO Key Sync y LFO Voice Sync forman parte de los ajustes avanzados del instrumento.
+
+No se debe implementar un LFO independiente que pierda sincronización cuando cambia el tempo.
+10. Portamento y joystick
+Portamento
+El control PORTAMENTO permite variar el tiempo de transición de una nota a otra.
+
+La emulación debe ofrecer:
+- Transición continua de afinación.
+- Modo AUTO.
+- Modo ON.
+- Sincronización al BPM.
+- Comportamiento legato.
+- Transición correcta entre notas de diferente intervalo.
+En modo AUTO se aplica al tocar legato; en modo ON se aplica incluso después de soltar completamente una tecla. También existe una opción para sincronizar el tiempo de portamento con el BPM. 
+cdn.korg.com+1
+
+Joystick
+El joystick debe tener dos ejes:
+- X+: bend positivo.
+- X−: bend negativo.
+- Y+: asignación configurable.
+- Y−: asignación configurable.
+Los rangos y destinos deben formar parte de los parámetros del programa. No se debe fijar el joystick exclusivamente a pitch bend.
+11. Efectos digitales: tres procesadores simultáneos
+korg.com
+
+
+El minilogue xd tiene tres secciones de efectos independientes:
+1. MODULATION.
+2. DELAY.
+3. REVERB.
+Las tres pueden utilizarse simultáneamente. Korg especifica procesamiento digital de 32 bits en punto flotante. 
+KORG (USA)+1
+
+
+La emulación debe respetar esta estructura. No debe reemplazarla por un único efecto combinado.
+11.1. MODULATION
+Tipos disponibles:
+Efecto	Cantidad de tipos documentados
+Chorus	8
+Ensemble	3
+Phaser	8
+Flanger	8
+User	16 espacios de usuario
+La especificación oficial identifica los cuatro efectos y sus cantidades. El sistema USR permite cargar efectos propios. 
+KORG (Spain)+1
+
+
+CHORUS
+
+Debe reproducir:
+- Retardos cortos modulados.
+- Variación de tono.
+- Mezcla entre señal seca y procesada.
+- Profundidad y velocidad de modulación.
+- Sensación de ensanchamiento estéreo.
+ENSEMBLE
+
+Debe ser un efecto de modulación más complejo que un chorus convencional, con varias líneas moduladas y comportamiento de conjunto.
+
+No conviene sustituirlo por un chorus con otro nombre.
+
+PHASER
+
+Debe incluir:
+- Etapas de filtrado all-pass.
+- Frecuencia de barrido.
+- Resonancia o realimentación cuando corresponda.
+- Profundidad.
+- Mezcla.
+- Modulación.
+FLANGER
+
+Debe incluir:
+- Línea de retardo corta.
+- Modulación del retardo.
+- Realimentación.
+- Profundidad.
+- Velocidad.
+- Mezcla.
+USER
+
+Debe admitir módulos propios con parámetros expuestos, carga y guardado por programa.
+11.2. DELAY
+Korg especifica 12 tipos de delay y 8 espacios de usuario. 
+KORG (Spain)+1
+
+
+La emulación debe contemplar:
+- Delay digital.
+- Delay con carácter de cinta.
+- Variantes de filtrado.
+- Feedback.
+- Tiempo.
+- Profundidad.
+- Mezcla Wet/Dry.
+- Sincronización al tempo.
+- Estéreo cuando corresponda.
+- Cambios de tiempo sin clics ni interrupciones.
+No se debe implementar un único delay digital y asignarle 12 nombres diferentes.
+
+La arquitectura debe permitir distintos modelos de línea de retardo y realimentación, y cada tipo debe tener su propio comportamiento.
+11.3. REVERB
+Korg especifica 10 tipos de reverb y 8 espacios de usuario. 
+KORG (Spain)+1
+
+
+La emulación debe contemplar:
+- Ambientes cortos.
+- Salas.
+- Espacios grandes.
+- Colas largas.
+- Predelay cuando corresponda.
+- Densidad de reflexiones.
+- Difusión.
+- Decaimiento.
+- Filtrado de la cola.
+- Mezcla Wet/Dry.
+No se debe utilizar un único algoritmo de reverberación para representar todos los tipos.
+11.4. Parámetros de efectos
+Cada sección debe disponer de:
+- ON/OFF.
+- TYPE.
+- SUB TYPE.
+- TIME.
+- DEPTH.
+- WET/DRY.
+La documentación del instrumento muestra controles adicionales de mezcla Wet/Dry mediante SHIFT y DEPTH. 
+cdn.korg.com+1
+
+11.5. Arquitectura DSP recomendada
+Cadena de efectos
+Salida del mezclador de cuatro voces
+MODULATION
+
+Chorus · Ensemble · Phaser · Flanger · User
+
+DELAY
+
+12 tipos · 8 slots de usuario
+
+REVERB
+
+10 tipos · 8 slots de usuario
+
+Salida estéreo
+
+Este es el orden de implementación recomendado para la emulación. El diagrama de bloques del manual confirma el procesamiento digital posterior a la mezcla de voces, pero no publica todos los detalles internos de los algoritmos de efectos. El orden exacto y los detalles de enrutamiento deben comprobarse con el instrumento.
+12. Secuenciador polifónico de 16 pasos
+muzvizor.com
+
+
+El secuenciador es una parte fundamental del instrumento. No debe ser un arpegiador con una interfaz de 16 botones.
+
+Tiene capacidad de secuenciación polifónica y grabación de movimiento de parámetros. Puede registrar hasta cuatro pistas de Motion Sequence. 
+KORG (Spain)+1
+
+Funciones necesarias
+Función	Requisito
+Longitud	1 a 16 pasos
+Notas	Polifónicas
+Gate Time	Ajustable
+Resolución	Seleccionable
+Swing	Ajustable
+Motion Sequence	Hasta 4 parámetros
+Motion Type	4 pistas
+Motion Enable	Independiente por pista
+Motion Smooth	Independiente por pista
+Tempo	Por programa
+Arpegiador	Rate y Gate Time
+Latch	Retención de interpretación
+El manual documenta Step Length de 1 a 16 y las opciones de Step Resolution, Swing, Default Gate Time y Motion. 
+cdn.korg.com+1
+
+12.1. Grabación de notas
+Debe permitir:
+- Grabación en tiempo real.
+- Grabación por pasos.
+- Notas simultáneas.
+- Longitud de nota.
+- Gate.
+- Reproducción sincronizada.
+- Edición y eliminación de pasos.
+- Repetición de secuencia.
+12.2. Motion Sequence
+Este bloque debe grabar movimientos reales de controles.
+
+Ejemplo:
+- Paso 1: CUTOFF = 200.
+- Paso 2: CUTOFF = 400.
+- Paso 3: CUTOFF = 700.
+- Paso 4: CUTOFF = 900.
+Al reproducirse, el filtro debe seguir el movimiento grabado.
+
+La misma función debe trabajar con cuatro parámetros independientes y disponer de opciones de suavizado. No debe limitarse a reproducir automatizaciones visuales sin afectar el audio.
+12.3. Sincronización DAW
+Debe aceptar:
+- MIDI Clock.
+- Tempo interno.
+- Start.
+- Stop.
+- Continue.
+- Cambio de tempo.
+- Sincronización de arpegiador y LFO.
+La secuencia debe permanecer sincronizada sin deriva temporal.
+13. Programas, presets y memoria
+El minilogue xd incluye 500 programas: 200 presets y 300 espacios de usuario como configuración de fábrica. Los programas guardan los ajustes de sonido, modo de voz, efectos y datos de secuencia. 
+cdn.korg.com+1
+
+
+La emulación debe disponer de un sistema de presets completo.
+Datos que debe guardar cada programa
+- VCO 1.
+- VCO 2.
+- SYNC.
+- RING.
+- CROSS MOD.
+- Multi Engine.
+- Mixer.
+- Filtro.
+- AMP EG.
+- EG.
+- LFO.
+- Portamento.
+- Voice Mode.
+- Voice Mode Depth.
+- Modulation FX.
+- Delay.
+- Reverb.
+- Secuenciador.
+- Motion Sequence.
+- Joystick.
+- CV Input.
+- Microafinación.
+- Transpose.
+- Program Level.
+- Parámetros del oscilador de usuario.
+Gestión de presets
+Debe permitir:
+- Guardar.
+- Guardar como.
+- Renombrar.
+- Duplicar.
+- Inicializar.
+- Eliminar.
+- Ordenar.
+- Favoritos.
+- Navegar por bancos.
+- Exportar.
+- Importar.
+- Restaurar presets de fábrica.
+El cambio de programa debe restablecer los estados necesarios sin producir notas colgadas, clics ni colas de efectos inesperadamente cortadas.
+14. Microafinación y comportamiento de interpretación
+El sistema debe incluir:
+- Afinación estándar.
+- Microtuning.
+- Escalas.
+- Nota fundamental.
+- Afinación del programa.
+- Transpose.
+- Pitch Bend.
+- Velocity.
+- Aftertouch MIDI de canal.
+No basta con afinar el instrumento a A = 440 Hz. El sistema debe poder reproducir diferentes escalas y afinaciones por programa.
+
+El manual contempla los ajustes de Microtuning, Scale Key, Program Tuning y Transpose. 
+cdn.korg.com+1
+
+15. MIDI y control externo
+El minilogue xd tiene MIDI IN, MIDI OUT y USB MIDI. La implementación debe soportar las funciones documentadas de transmisión y recepción.
+
+El MIDI Implementation Chart especifica recepción de notas, velocity, pitch bend, aftertouch de canal, mensajes de cambio de programa y controladores. 
+cdn.korg.com+1
+
+Funciones esenciales
+- MIDI Note On.
+- MIDI Note Off.
+- Velocity.
+- Pitch Bend.
+- Aftertouch de canal.
+- Program Change.
+- Bank Select.
+- Control Change.
+- MIDI Clock.
+- Start/Stop/Continue.
+- Sincronización de secuenciador.
+- Automatización desde DAW.
+- Recepción de CC para los controles.
+Formatos de plugin
+La emulación debe poder desarrollarse como:
+- VST3.
+- Standalone para Windows.
+- AU si posteriormente se desea compatibilidad con macOS.
+El instrumento debe poder tocarse desde un teclado MIDI externo, grabarse desde un DAW y automatizarse mediante sus parámetros.
+16. CV, Sync y conexiones externas
+El hardware original incluye:
+- CV IN 1.
+- CV IN 2.
+- SYNC IN.
+- SYNC OUT.
+- MIDI IN.
+- MIDI OUT.
+- USB.
+- Salidas estéreo.
+- Auriculares.
+- Entrada de pedal damper.
+Los rangos documentados de CV son:
+Modo	Tensión
+Modulación	−5 V a +5 V
+CV/Gate	−3 V a +5 V
+SYNC IN admite un nivel máximo de entrada de 20 V y SYNC OUT tiene nivel de salida de 5 V. 
+KORG (Argentina)+1
+
+
+En una emulación de escritorio, CV y Sync deben convertirse en entradas y salidas virtuales o asignaciones a hardware externo. No corresponde presentar una conexión física inexistente como si estuviera disponible.
+17. Motor DSP: especificaciones de implementación
+Esta es la arquitectura que recomiendo para desarrollar una emulación de calidad profesional.
+17.1. Formato de audio
+Parámetro	Especificación de desarrollo
+Procesamiento interno	32-bit floating point
+Salida	32-bit float
+Frecuencias	44,1 / 48 / 88,2 / 96 / 176,4 / 192 kHz
+Sobremuestreo	2x y 4x seleccionable internamente
+Polifonía	4 voces
+Canales de salida	Estéreo
+Procesamiento	Tiempo real
+Automatización	Sin discontinuidades
+Latencia	Sin latencia adicional innecesaria
+Los 32 bits en punto flotante corresponden a la especificación publicada por Korg para sus efectos. Las demás opciones son objetivos de ingeniería para el plugin, no datos de fábrica del sintetizador. 
+KORG (USA)
+
+17.2. Sobremuestreo
+Debe utilizarse especialmente en:
+- VCO.
+- SYNC.
+- RING MOD.
+- CROSS MOD.
+- Wave shaping.
+- Saturación.
+- DRIVE.
+- Filtro no lineal.
+El sobremuestreo debe reducir el aliasing sin introducir latencia excesiva.
+17.3. Automatización
+Todos los parámetros continuos deben tener interpolación suave.
+
+Al mover:
+- CUTOFF.
+- RESONANCE.
+- DRIVE.
+- SHAPE.
+- PITCH.
+- CROSS MOD.
+- LFO RATE.
+- DELAY TIME.
+No deben aparecer clics, saltos, cortes ni bloqueos.
+
+Los selectores discretos deben cambiar sin alterar innecesariamente el estado de fase o las colas de procesamiento.
+17.4. Gestión de CPU
+La arquitectura debe ser eficiente:
+- Cuatro voces independientes.
+- Sin instanciar motores que no se utilizan.
+- Efectos desactivados sin consumo DSP significativo.
+- Estado de osciladores independiente.
+- Buffers reutilizables.
+- Sin asignaciones de memoria dinámicas en el callback de audio.
+- Sin bloqueos de interfaz en el hilo de audio.
+- Parámetros comunicados mediante mecanismos seguros para tiempo real.
+La polifonía no debe reducirse automáticamente por utilizar efectos. El objetivo es conservar las cuatro voces.
+18. Interfaz gráfica: reproducción fiel del minilogue xd
+
+
+
+
+
+
+
+9
+
+
+
+
+La interfaz debe reproducir el diseño físico del modelo original, no una interpretación genérica de un sintetizador.
+Distribución de panel
+Zona	Controles
+MASTER	Master, Tempo, Octave
+MASTER adicional	Portamento, Voice Mode Depth, Voice Mode
+VCO 1	Wave, Octave, Pitch, Shape, Sync, Ring
+VCO 2	Wave, Octave, Pitch, Shape, Cross Mod Depth
+MULTI ENGINE	Noise/VPM/User, Type, Shape
+MIXER	VCO 1, VCO 2, Multi
+FILTER	Cutoff, Resonance, Drive, Key Track
+AMP EG	Attack, Decay, Sustain, Release
+EG	Attack, Decay, EG Int, Target
+LFO	Wave, Mode, Rate, Int, Target
+MOD	On/Off, Type, Sub Type
+DELAY	On/Off, Sub Type, Time, Depth, Wet/Dry
+REVERB	On/Off, Sub Type, Time, Depth, Wet/Dry
+PROGRAM	Display, selección y edición
+SEQUENCER	16 pasos, grabación y reproducción
+Elementos visuales obligatorios
+1. Panel con las proporciones originales.
+2. Tipografía y distribución semejantes al hardware.
+3. Perillas con posiciones y recorridos correctos.
+4. Interruptores físicos representados visualmente.
+5. Indicadores LED.
+6. Pantalla OLED principal.
+7. Pantalla de seis caracteres del Multi Engine.
+8. Joystick funcional.
+9. Teclado de 37 teclas en la versión con teclado.
+10. Botones de secuenciador.
+Pantalla principal
+Debe mostrar el osciloscopio en tiempo real, como el instrumento original.
+
+No debe ser una animación decorativa: debe representar la señal de audio procesada.
+
+La pantalla Multi Engine debe indicar:
+- Modo activo.
+- Tipo de oscilador.
+- Parámetros.
+- Valores.
+- Estado de edición.
+Interacción
+Los controles deben comportarse como los del equipo:
+- Girar una perilla cambia el parámetro.
+- El valor se actualiza en pantalla.
+- El cambio afecta inmediatamente al audio.
+- Los selectores cambian de estado.
+- La automatización del DAW mueve visualmente el control correspondiente.
+- Los movimientos del secuenciador modifican realmente el sonido.
+La interfaz debe admitir escalado de ventana sin deformar el panel.
+19. Parámetros que deben existir en el motor
+Esta es la estructura funcional mínima que debe quedar implementada.
+Grupo	Parámetros
+Voz	Poly, Unison, Chord, Arp/Latch, Depth
+VCO 1	Wave, Octave, Pitch, Shape
+VCO 2	Wave, Octave, Pitch, Shape
+Modulación de osciladores	Sync, Ring, Cross Mod
+Multi	Noise, VPM, User, Type, Shape
+Mixer	VCO 1, VCO 2, Multi
+Filtro	Cutoff, Resonance, Drive, Keytrack
+AMP EG	Attack, Decay, Sustain, Release
+EG	Attack, Decay, Intensity, Target
+LFO	Wave, Mode, Rate, Intensity, Target
+Portamento	Time, Mode, BPM Sync
+Mod FX	On, Type, Subtype, Parameters
+Delay	On, Type, Subtype, Time, Depth, Wet/Dry
+Reverb	On, Type, Subtype, Time, Depth, Wet/Dry
+Secuenciador	Step, Note, Gate, Swing, Resolution
+Motion	Cuatro pistas, Enable, Smooth
+Afinación	Microtuning, Scale, Program Tuning, Transpose
+Performance	Joystick, Velocity, Aftertouch, Pitch Bend
+Programa	Name, Level, Bank, Favorites
+20. Calibración sonora: cómo conseguir que realmente suene como el original
+Esta es la etapa más importante. Un sintetizador puede tener todos los controles correctos y aun así sonar completamente distinto.
+
+La calibración debe hacerse comparando el instrumento real y la emulación con las mismas condiciones.
+20.1. Banco de pruebas
+Se deben preparar programas de referencia:
+Prueba	Configuración
+01	VCO 1 SAW aislado
+02	VCO 1 TRI aislado
+03	VCO 1 SQUARE aislado
+04	VCO 2 SAW aislado
+05	VCO 2 TRI aislado
+06	VCO 2 SQUARE aislado
+07	SYNC
+08	RING MOD
+09	CROSS MOD
+10	NOISE
+11	VPM
+12	VCF sin resonancia
+13	VCF con resonancia
+14	DRIVE 50 %
+15	DRIVE 100 %
+16	AMP EG
+17	EG sobre PITCH
+18	EG sobre CUTOFF
+19	LFO sobre PITCH
+20	LFO sobre SHAPE
+21	LFO sobre CUTOFF
+22	Chorus
+23	Ensemble
+24	Phaser
+25	Flanger
+26	Delay
+27	Reverb
+28	UNISON
+29	CHORD
+30	Secuenciador y Motion
+20.2. Mediciones necesarias
+Para cada prueba deben registrarse:
+- Frecuencia fundamental.
+- Espectro armónico.
+- Nivel RMS.
+- Nivel pico.
+- Factor de cresta.
+- Respuesta transitoria.
+- Duración de envolventes.
+- Frecuencia de corte.
+- Resonancia.
+- Contenido armónico.
+- Comportamiento estéreo.
+- Tiempo de retardo.
+- Decaimiento de reverberación.
+20.3. Comparación
+La prueba debe realizarse mediante grabaciones del hardware y del plugin:
+1. Mismo programa.
+2. Misma nota MIDI.
+3. Misma velocity.
+4. Mismo nivel de entrada.
+5. Mismo tempo.
+6. Misma frecuencia de muestreo.
+7. Mismos efectos.
+8. Misma configuración de salida.
+Después se alinean las grabaciones, se compensan diferencias de nivel y se comparan las señales.
+
+Se deben utilizar:
+- Análisis espectral.
+- Comparación de transitorios.
+- Correlación.
+- Comparación de envolventes.
+- Pruebas de escucha A/B.
+- Pruebas de null cuando las señales permitan una alineación adecuada.
+No se debe considerar una emulación terminada porque una persona diga que suena parecida en una sola prueba.
+21. Datos confirmados y datos que no deben inventarse
+Para que el desarrollo no se base en información técnica falsa, esta distinción es obligatoria.
+Elemento	Información disponible
+Polifonía	4 voces confirmadas
+VCO	Dos por voz
+Formas de onda	Saw, Triangle, Square
+SYNC	Confirmado
+RING	Confirmado
+CROSS MOD	Confirmado
+Multi Engine	Noise, VPM, User
+Noise	4 tipos
+VPM	16 tipos
+User Oscillator	16 espacios
+VCF	Cutoff, Resonance, Drive, Keytrack
+Drive	0 %, 50 %, 100 %
+AMP EG	ADSR
+EG	Attack, Decay, Intensity, Target
+LFO	0,05–28 Hz en Normal/1-Shot
+LFO	BPM, Normal, 1-Shot
+Mod FX	Chorus, Ensemble, Phaser, Flanger
+Delay	12 tipos
+Reverb	10 tipos
+Secuenciador	16 pasos polifónicos
+Motion Sequence	4 parámetros
+Presets	500
+Pantalla	OLED con osciloscopio
+Efectos	DSP de 32-bit float
+Fuentes: documentación oficial de Korg y manual del propietario. 
+KORG (Spain)+3
+
+
+Lo que no está publicado como dato completo de ingeniería:
+- Esquema electrónico completo de cada etapa del VCO y VCF.
+- Coeficientes internos de los filtros.
+- Curvas exactas de cada potenciómetro.
+- Curvas de saturación del DRIVE.
+- Magnitud exacta de la deriva de afinación.
+- Código fuente propietario de los motores internos.
+- Coeficientes de los algoritmos de efectos originales.
+- Tabla completa de las relaciones de cada tipo VPM.
+- Curvas de transferencia completas de las envolventes.
+No voy a inventar esos valores. Se deben obtener mediante ingeniería inversa, documentación de servicio cuando esté disponible y mediciones del instrumento.
+22. Arquitectura de software recomendada
+Para que el proyecto sea mantenible y no termine con todos los procesos mezclados en un solo archivo, la separación debe ser:
+MinilogueXD/
+│
+├── CMakeLists.txt
+├── README.md
+│
+├── Source/
+│   ├── PluginProcessor.cpp
+│   ├── PluginProcessor.h
+│   ├── PluginEditor.cpp
+│   ├── PluginEditor.h
+│   │
+│   ├── Engine/
+│   │   ├── VoiceManager.cpp
+│   │   ├── Voice.cpp
+│   │   ├── Oscillator.cpp
+│   │   ├── WaveShaper.cpp
+│   │   ├── OscillatorSync.cpp
+│   │   ├── RingModulator.cpp
+│   │   ├── CrossModulator.cpp
+│   │   ├── MultiEngine.cpp
+│   │   ├── NoiseEngine.cpp
+│   │   ├── VPMEngine.cpp
+│   │   ├── UserOscillatorEngine.cpp
+│   │   ├── Mixer.cpp
+│   │   ├── Filter.cpp
+│   │   ├── Drive.cpp
+│   │   ├── Amplifier.cpp
+│   │   ├── Envelope.cpp
+│   │   ├── LFO.cpp
+│   │   └── Portamento.cpp
+│   │
+│   ├── Effects/
+│   │   ├── ModulationEffects.cpp
+│   │   ├── Chorus.cpp
+│   │   ├── Ensemble.cpp
+│   │   ├── Phaser.cpp
+│   │   ├── Flanger.cpp
+│   │   ├── Delay.cpp
+│   │   └── Reverb.cpp
+│   │
+│   ├── Sequencer/
+│   │   ├── StepSequencer.cpp
+│   │   ├── Arpeggiator.cpp
+│   │   ├── MotionSequence.cpp
+│   │   └── MidiClock.cpp
+│   │
+│   ├── Presets/
+│   │   ├── ProgramManager.cpp
+│   │   ├── ProgramFormat.cpp
+│   │   └── FactoryPrograms.cpp
+│   │
+│   ├── MIDI/
+│   │   ├── MidiHandler.cpp
+│   │   ├── MidiCC.cpp
+│   │   └── MidiClockHandler.cpp
+│   │
+│   └── GUI/
+│       ├── MainPanel.cpp
+│       ├── Oscilloscope.cpp
+│       ├── MultiDisplay.cpp
+│       ├── Knob.cpp
+│       ├── Switch.cpp
+│       ├── Joystick.cpp
+│       ├── Keyboard.cpp
+│       └── SequencerPanel.cpp
+│
+├── Resources/
+│   ├── Panel/
+│   ├── Fonts/
+│   ├── Graphics/
+│   └── FactoryPresets/
+│
+└── Tests/
+    ├── OscillatorTests.cpp
+    ├── FilterTests.cpp
+    ├── EnvelopeTests.cpp
+    ├── EffectsTests.cpp
+    ├── MidiTests.cpp
+    └── SequencerTests.cpp
+
+
+La separación permite trabajar sobre el filtro sin alterar el secuenciador, o modificar la interfaz sin cambiar el motor de audio.
+23. Orden de desarrollo y criterios de aceptación
+El desarrollo debe seguir este orden porque cada etapa depende de la anterior.
+1. Motor de cuatro voces
+   
+   Dos VCO por voz, asignación de notas, envolventes y mezcla.
+   
+   Aceptación: cuatro notas simultáneas, sin cortes ni voces colgadas.
+2. Modelado analógico
+   
+   Osciladores, SHAPE, SYNC, RING, CROSS MOD, mixer, filtro y DRIVE.
+   
+   Aceptación: respuesta estable y sonido convincente en barridos, acordes y notas agudas.
+3. Multi Engine
+   
+   Cuatro ruidos, 16 tipos VPM y arquitectura USR.
+   
+   Aceptación: los tres motores funcionan por voz y atraviesan correctamente el filtro.
+4. Modulación
+   
+   AMP EG, EG, LFO, velocity, keytrack, joystick y portamento.
+   
+   Aceptación: los destinos afectan realmente el audio y responden sin saltos.
+5. Efectos
+   
+   Modulación, delay y reverb simultáneos.
+   
+   Aceptación: todos los tipos tienen comportamiento propio y mantienen estabilidad.
+6. Secuenciador
+   
+   16 pasos, polifonía, arpegiador y cuatro Motion Sequences.
+   
+   Aceptación: sincronización correcta con MIDI y automatización audible.
+7. Programas y MIDI
+   
+   Memorias, importación/exportación, control externo y automatización DAW.
+   
+   Aceptación: guardar y recuperar un programa reproduce el mismo estado.
+8. Interfaz original
+   
+   Panel, pantallas, perillas, joystick y teclado.
+   
+   Aceptación: controles funcionales y representación visual fiel al hardware.
+9. Validación final
+   
+   Comparación de audio, CPU, estabilidad y pruebas prolongadas.
+   
+   Aceptación: cuatro voces, efectos simultáneos, automatización y reproducción sin fallos.
+24. Documentación técnica oficial de referencia
+Estas son las fuentes primarias que deben acompañar el desarrollo:
+1. Korg minilogue xd – Especificaciones oficiales — arquitectura, controles, motores y efectos.
+2. Korg minilogue xd – Manual del propietario — funcionamiento, controles y diagrama de bloques.
+3. Korg – Descargas oficiales — manuales, MIDI Implementation y actualizaciones.
+4. Korg – logue SDK — desarrollo de osciladores y efectos de usuario.
+5. Korg logue SDK – repositorio oficial — API y ejemplos de programación.
+Conclusión técnica
+La emulación debe reproducir tres aspectos inseparables:
+
+1. La arquitectura híbrida: dos VCO analógicos por voz, Multi Engine digital y una ruta de filtrado y amplificación analógica modelada.
+
+2. La interpretación: cuatro voces, modos POLY/UNISON/CHORD/ARP, portamento, LFO, envolventes, secuenciador polifónico y Motion Sequence.
+
+3. El carácter sonoro: wave shaping, sincronización, ring modulation, cross modulation, resonancia, saturación, VPM y efectos digitales.
+
+El error que hay que evitar es desarrollar un sintetizador de cuatro voces convencional, ponerle una carcasa visual parecida al minilogue xd y considerarlo terminado. Eso no sería una emulación completa.
+
+El objetivo correcto es reproducir el comportamiento de cada bloque y su interacción con los demás, conservando las particularidades analógicas y digitales del instrumento.
+
+El informe deja definida la arquitectura, las funciones, los parámetros, el procesamiento y las pruebas. La única parte que no puede cerrarse con documentación pública es la calibración numérica exacta de los circuitos y algoritmos propietarios: para eso se necesitan capturas de referencia del hardware original.

@@ -1,0 +1,237 @@
+import { MIDI_CC_TO_PARAM } from './params';
+import type { ParamKey, SynthParams } from './types';
+
+export interface MidiDeviceInfo {
+  id: string;
+  name: string;
+  manufacturer: string;
+}
+
+export class MinilogueAudioEngine {
+  private ctx: AudioContext | null = null;
+  private worklet: AudioWorkletNode | null = null;
+  private analyser: AnalyserNode | null = null;
+  private masterGain: GainNode | null = null;
+  private isInitializing = false;
+  private pendingParams: Partial<SynthParams> | null = null;
+  private midiAccess: MIDIAccess | null = null;
+  private selectedMidiId: string = 'all';
+
+  public onVoicesChange?: (mask: boolean[], peak: number) => void;
+  public onMidiNote?: (note: number, velocity: number, isOn: boolean) => void;
+  public onMidiParam?: (key: ParamKey, value: number) => void;
+  public onMidiDevices?: (devices: MidiDeviceInfo[]) => void;
+
+  public async ensureStarted(initialParams?: SynthParams): Promise<boolean> {
+    if (this.ctx) {
+      if (this.ctx.state === 'suspended') {
+        await this.ctx.resume();
+      }
+      if (initialParams) {
+        this.pushAllParams(initialParams);
+      }
+      return true;
+    }
+    if (this.isInitializing) return false;
+    this.isInitializing = true;
+
+    try {
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const ctx = new AudioCtx({ latencyHint: 'interactive' });
+      this.ctx = ctx;
+
+      await ctx.audioWorklet.addModule('/worklet/minilogue-xd-processor.js');
+      const node = new AudioWorkletNode(ctx, 'minilogue-xd-processor', {
+        numberOfInputs: 0,
+        numberOfOutputs: 1,
+        outputChannelCount: [2],
+      });
+
+      const masterGain = ctx.createGain();
+      masterGain.gain.value = 1.0;
+
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 512;
+      analyser.smoothingTimeConstant = 0.2;
+
+      node.connect(masterGain);
+      masterGain.connect(analyser);
+      analyser.connect(ctx.destination);
+
+      node.port.onmessage = (e) => {
+        if (typeof e.data === 'number') {
+          const m = e.data;
+          this.onVoicesChange?.([(m & 1) !== 0, (m & 2) !== 0, (m & 4) !== 0, (m & 8) !== 0], 0);
+        }
+      };
+
+      this.worklet = node;
+      this.masterGain = masterGain;
+      this.analyser = analyser;
+
+      if (initialParams) {
+        this.pushAllParams(initialParams);
+      } else if (this.pendingParams) {
+        this.worklet.port.postMessage({ type: 'params', values: this.pendingParams });
+        this.pendingParams = null;
+      }
+
+      if (ctx.state === 'suspended') {
+        await ctx.resume();
+      }
+      this.isInitializing = false;
+      return true;
+    } catch (err) {
+      console.error('AudioWorklet init error:', err);
+      this.isInitializing = false;
+      return false;
+    }
+  }
+
+  public getSampleRate(): number {
+    return this.ctx?.sampleRate ?? 48000;
+  }
+
+  public isRunning(): boolean {
+    return Boolean(this.ctx && this.ctx.state === 'running');
+  }
+
+  public getWaveform(target: Float32Array<ArrayBuffer>): boolean {
+    if (!this.analyser) return false;
+    this.analyser.getFloatTimeDomainData(target);
+    return true;
+  }
+
+  public pushParam<K extends ParamKey>(key: K, value: SynthParams[K]): void {
+    if (this.worklet) {
+      this.worklet.port.postMessage({ type: 'param', key, value });
+    } else {
+      this.pendingParams = { ...(this.pendingParams ?? {}), [key]: value };
+    }
+  }
+
+  public pushAllParams(params: SynthParams): void {
+    if (this.worklet) {
+      this.worklet.port.postMessage({ type: 'params', values: params });
+    } else {
+      this.pendingParams = { ...params };
+    }
+  }
+
+  public noteOn(note: number, velocity = 0.85, currentParams?: SynthParams): void {
+    if (this.worklet && this.ctx && this.ctx.state === 'running') {
+      this.worklet.port.postMessage({ type: 'noteOn', note, velocity });
+      return;
+    }
+    this.ensureStarted(currentParams).then((ok) => {
+      if (ok) {
+        this.worklet?.port.postMessage({ type: 'noteOn', note, velocity });
+      }
+    });
+  }
+
+  public noteOff(note: number): void {
+    this.worklet?.port.postMessage({ type: 'noteOff', note });
+  }
+
+  public allNotesOff(): void {
+    this.worklet?.port.postMessage({ type: 'allNotesOff' });
+  }
+
+  public panic(): void {
+    this.worklet?.port.postMessage({ type: 'panic' });
+  }
+
+  public async initWebMidi(): Promise<MidiDeviceInfo[]> {
+    if (typeof navigator === 'undefined' || !('requestMIDIAccess' in navigator)) {
+      return [];
+    }
+    try {
+      const access = await (navigator as unknown as { requestMIDIAccess: () => Promise<MIDIAccess> }).requestMIDIAccess();
+      this.midiAccess = access;
+      const bindInputs = () => {
+        const list: MidiDeviceInfo[] = [];
+        access.inputs.forEach((input) => {
+          list.push({
+            id: input.id,
+            name: input.name || 'MIDI Input',
+            manufacturer: input.manufacturer || '',
+          });
+          input.onmidimessage = (ev: MIDIMessageEvent) => {
+            if (this.selectedMidiId !== 'all' && input.id !== this.selectedMidiId) return;
+            this.handleMidiMessage(ev.data);
+          };
+        });
+        this.onMidiDevices?.(list);
+      };
+      bindInputs();
+      access.onstatechange = bindInputs;
+      return Array.from(access.inputs.values()).map((i) => ({
+        id: i.id,
+        name: i.name || 'MIDI Input',
+        manufacturer: i.manufacturer || '',
+      }));
+    } catch {
+      return [];
+    }
+  }
+
+  public setSelectedMidiDevice(id: string): void {
+    this.selectedMidiId = id;
+  }
+
+  private handleMidiMessage(data: Uint8Array | null): void {
+    if (!data || data.length === 0) return;
+    const status = data[0] & 0xf0;
+    if (status === 0x90 && data.length >= 3) {
+      const note = data[1];
+      const vel = data[2] / 127;
+      if (vel > 0) {
+        this.noteOn(note, vel);
+        this.onMidiNote?.(note, vel, true);
+      } else {
+        this.noteOff(note);
+        this.onMidiNote?.(note, 0, false);
+      }
+    } else if (status === 0x80 && data.length >= 2) {
+      const note = data[1];
+      this.noteOff(note);
+      this.onMidiNote?.(note, 0, false);
+    } else if (status === 0xe0 && data.length >= 3) {
+      const raw = (data[2] << 7) | data[1];
+      const pb = (raw - 8192) / 8192;
+      this.pushParam('pitchBend', pb);
+      this.onMidiParam?.('pitchBend', pb);
+    } else if (status === 0xd0 && data.length >= 2) {
+      const at = data[1] / 127;
+      this.pushParam('aftertouch', at);
+      this.onMidiParam?.('aftertouch', at);
+    } else if (status === 0xb0 && data.length >= 3) {
+      const cc = data[1];
+      const val = data[2] / 127;
+      if (cc === 120 || cc === 123) {
+        this.allNotesOff();
+        return;
+      }
+      const mapping = MIDI_CC_TO_PARAM[cc];
+      if (mapping) {
+        const scaled = mapping.scale(val);
+        this.pushParam(mapping.key, scaled);
+        this.onMidiParam?.(mapping.key, scaled);
+      }
+    }
+  }
+
+  public dispose(): void {
+    this.panic();
+    this.worklet?.disconnect();
+    this.masterGain?.disconnect();
+    this.analyser?.disconnect();
+    this.ctx?.close().catch(() => {});
+    this.ctx = null;
+    this.worklet = null;
+    this.analyser = null;
+  }
+}
+
+export const synthEngine = new MinilogueAudioEngine();

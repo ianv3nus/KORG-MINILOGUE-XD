@@ -1,0 +1,67 @@
+name: Build Multiplatform Minilogue XD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  dsp-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and run C++20 DSP tests
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target minilogue_dsp_tests
+          ./build/minilogue_dsp_tests
+
+  web-build:
+    runs-on: ubuntu-latest
+    needs: dsp-tests
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Build Web PWA
+        run: |
+          npm ci
+          npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: minilogue-xd-web
+          path: dist/
+
+  desktop-windows:
+    runs-on: windows-latest
+    needs: dsp-tests
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout JUCE 8
+        run: git clone --depth 1 --branch 8.0.4 https://github.com/juce-framework/JUCE.git JUCE
+      - name: Build Standalone EXE & VST3
+        run: |
+          cmake -B build-win -DBUILD_JUCE_TARGETS=ON -DJUCE_DIR=JUCE -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-win --config Release --target MinilogueXDPlugin_Standalone MinilogueXDPlugin_VST3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: minilogue-xd-windows
+          path: build-win/MinilogueXDPlugin_artefacts/Release/
+
+  desktop-macos:
+    runs-on: macos-latest
+    needs: dsp-tests
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout JUCE 8
+        run: git clone --depth 1 --branch 8.0.4 https://github.com/juce-framework/JUCE.git JUCE
+      - name: Build macOS Standalone & VST3
+        run: |
+          cmake -B build-mac -DBUILD_JUCE_TARGETS=ON -DJUCE_DIR=JUCE -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-mac --config Release --target MinilogueXDPlugin_Standalone MinilogueXDPlugin_VST3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: minilogue-xd-macos
+          path: build-mac/MinilogueXDPlugin_artefacts/Release/

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="96" fill="#14161a"/>
+  <rect x="38" y="38" width="436" height="436" rx="70" stroke="#2c313b" stroke-width="4"/>
+  <!-- Minimalist oscilloscope frame -->
+  <rect x="86" y="138" width="340" height="162" rx="14" fill="#060e16" stroke="#3c4352" stroke-width="4"/>
+  <!-- Subtle grid line -->
+  <line x1="86" y1="219" x2="426" y2="219" stroke="#18324a" stroke-width="2" stroke-dasharray="6 6"/>
+  <!-- Analog sawtooth/resonant wave -->
+  <path d="M104 219 L146 168 L188 266 L236 162 L284 268 L332 178 L374 248 L408 219" stroke="#b8e4ff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- 4 voice LED indicators -->
+  <circle cx="156" cy="356" r="18" fill="#1c1f26" stroke="#535a68" stroke-width="4"/>
+  <circle cx="222" cy="356" r="18" fill="#e0482b"/>
+  <circle cx="288" cy="356" r="18" fill="#1c1f26" stroke="#535a68" stroke-width="4"/>
+  <circle cx="354" cy="356" r="18" fill="#1c1f26" stroke="#535a68" stroke-width="4"/>
+  <!-- Subtle wordmark bar -->
+  <text x="256" y="424" text-anchor="middle" fill="#dce2ec" font-family="sans-serif" font-size="38" font-weight="700" letter-spacing="4">XD</text>
+</svg>
