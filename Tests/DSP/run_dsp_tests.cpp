@@ -76,7 +76,43 @@ int main() {
         }
     }
 
-    // 2. Default program output level and polyphonic headroom
+    // 2. Zero portamento must not glide, including in always-on mode
+    {
+        const int prevFailures = g_failures;
+        MinilogueXDEngine autoGlide;
+        MinilogueXDEngine alwaysGlide;
+        auto configure = [](MinilogueXDEngine& engine, int mode) {
+            engine.prepare(kSr);
+            auto& p = engine.params();
+            p.portamento = 0.0f;
+            p.portamentoMode = mode;
+            p.mixVco1 = 1.0f;
+            p.mixVco2 = 0.0f;
+            p.mixMulti = 0.0f;
+            p.vco1Shape = 0.0f;
+            p.modFxOn = false;
+            p.delayOn = false;
+            p.reverbOn = false;
+        };
+        configure(autoGlide, 0);
+        configure(alwaysGlide, 1);
+        autoGlide.noteOn(48, 0.85f);
+        alwaysGlide.noteOn(48, 0.85f);
+        constexpr size_t samples = 512;
+        std::array<float, samples> autoL{}, autoR{}, alwaysL{}, alwaysR{};
+        autoGlide.processStereo(autoL.data(), autoR.data(), samples);
+        alwaysGlide.processStereo(alwaysL.data(), alwaysR.data(), samples);
+        float maxDifference = 0.0f;
+        for (size_t i = 0; i < samples; ++i) {
+            maxDifference = std::max(maxDifference, std::abs(autoL[i] - alwaysL[i]));
+        }
+        CHECK(maxDifference < 1.0e-6f);
+        if (g_failures == prevFailures) {
+            std::cout << "[PASS] Zero portamento has no initial pitch glide\n";
+        }
+    }
+
+    // 3. Default program output level and polyphonic headroom
     {
         const int prevFailures = g_failures;
         auto measure = [&](int noteCount) {

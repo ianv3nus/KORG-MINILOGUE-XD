@@ -285,7 +285,7 @@ public:
         const float joyCrossMod = joyY > 0.0f && p.joyYPosTarget == 2 ? joyY * 0.65f :
             (joyY < 0.0f && p.joyYNegTarget == 2 ? -joyY * 0.65f : 0.0f);
         const float joyShape = joyY > 0.0f && p.joyYPosTarget == 3 ? joyY * 0.5f : 0.0f;
-        const float effectiveLfoInt = std::clamp(p.lfoInt + joyLfo + p.aftertouch * 0.35f, 0.0f, 1.0f);
+        const float effectiveLfoInt = std::clamp(p.lfoInt + joyLfo + p.aftertouch * 0.35f, -1.0f, 1.0f);
 
         for (size_t i = 0; i < kNumVoices; ++i) {
             auto& v = voices_[i];
@@ -297,9 +297,13 @@ public:
             const float analogDrift = std::sin(v.driftPhase) * 2.2f + v.driftCents;
 
             // Portamento glide
-            const float portSec = 0.0005f + p.portamento * p.portamento * 1.4f;
-            const float portCoef = 1.0f - std::exp(-1.0f / (portSec * sr_));
-            v.currentNote += (v.targetNote - v.currentNote) * portCoef;
+            if (p.portamento <= 0.0001f) {
+                v.currentNote = v.targetNote;
+            } else {
+                const float portSec = p.portamento * p.portamento * 1.4f;
+                const float portCoef = 1.0f - std::exp(-1.0f / (portSec * sr_));
+                v.currentNote += (v.targetNote - v.currentNote) * portCoef;
+            }
 
             const float amp = v.ampEg.process(p.ampAttack, p.ampDecay, p.ampSustain, p.ampRelease);
             if (!v.ampEg.isActive()) {

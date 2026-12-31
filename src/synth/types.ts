@@ -62,7 +62,7 @@ export interface SynthParams {
   lfoWave: number;          // 0: Sqr, 1: Tri, 2: Saw
   lfoMode: number;          // 0: 1-Shot, 1: Normal, 2: BPM
   lfoRate: number;
-  lfoInt: number;
+  lfoInt: number;            // -1..1, centered at 0
   lfoTarget: number;        // 0: Pitch, 1: Shape, 2: Cutoff
   lfoKeySync: number;
   lfoVoiceSync: number;

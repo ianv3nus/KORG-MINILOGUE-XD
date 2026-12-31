@@ -493,7 +493,7 @@ export const MiniloguePanel: React.FC<MiniloguePanelProps> = (props) => {
               </div>
               <div className="flex items-end justify-around gap-1 mt-auto">
                 <Knob label="RATE" value={params.lfoRate} defaultValue={0.34} size="sm" motionActive={isMotion('lfoRate')} onChange={(v) => onParamChange('lfoRate', v)} />
-                <Knob label="INT" value={params.lfoInt} defaultValue={0} size="sm" motionActive={isMotion('lfoInt')} onChange={(v) => onParamChange('lfoInt', v)} />
+                <Knob label="INT" value={params.lfoInt} min={-1} max={1} defaultValue={0} bipolar size="sm" motionActive={isMotion('lfoInt')} onChange={(v) => onParamChange('lfoInt', v)} />
               </div>
             </SectionFrame>
 

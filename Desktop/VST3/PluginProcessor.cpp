@@ -82,22 +82,28 @@ public:
 
     void getStateInformation(juce::MemoryBlock& dest) override {
         juce::MemoryOutputStream stream(dest, false);
-        stream.writeInt(1);
+        stream.writeInt(2);
         stream.writeInt(currentProgram_.load(std::memory_order_relaxed));
         for (const auto& key : parameterIds()) {
-            stream.writeFloat(static_cast<float>(*parameters.getRawParameterValue(key)));
+            const auto* parameter = parameters.getParameter(key);
+            stream.writeFloat(parameter->convertTo0to1(*parameters.getRawParameterValue(key)));
         }
     }
     void setStateInformation(const void* data, int size) override {
         juce::MemoryInputStream stream(data, static_cast<size_t>(size), false);
-        if (stream.readInt() != 1) {
+        const int stateVersion = stream.readInt();
+        if (stateVersion != 1 && stateVersion != 2) {
             juce::Logger::writeToLog("Unsupported minilogue xd plugin state format");
             return;
         }
         setCurrentProgram(stream.readInt());
         for (const auto& key : parameterIds()) {
             if (auto* parameter = parameters.getParameter(key)) {
-                parameter->setValueNotifyingHost(stream.readFloat());
+                const float savedValue = stream.readFloat();
+                const float normalizedValue = stateVersion == 1 && key == "lfoIntensity"
+                    ? parameter->convertTo0to1(savedValue)
+                    : savedValue;
+                parameter->setValueNotifyingHost(normalizedValue);
             }
         }
     }
@@ -159,7 +165,9 @@ private:
         layout.add(normal("egDecay", 0.38f));
         layout.add(normal("egIntensity", 0.42f));
         layout.add(normal("lfoRate", 0.34f));
-        layout.add(normal("lfoIntensity", 0.0f));
+        layout.add(std::make_unique<juce::AudioParameterFloat>(
+            juce::ParameterID("lfoIntensity", 1), "lfoIntensity",
+            juce::NormalisableRange<float>(-1.0f, 1.0f, 0.0001f), 0.0f));
         layout.add(normal("modFxTime", 0.35f));
         layout.add(normal("modFxDepth", 0.48f));
         layout.add(normal("modFxWet", 0.32f));
