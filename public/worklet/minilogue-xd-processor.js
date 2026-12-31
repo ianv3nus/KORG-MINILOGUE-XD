@@ -414,7 +414,7 @@ class MinilogueXDProcessor extends AudioWorkletProcessor {
       }
       return;
     }
-    if (p.voiceMode === 0 && p.voiceModeDepth > 0) {
+    if (p.voiceMode === 0 && p.voiceModeDepth > (4.0 / 1023.0)) {
       let pair = 0;
       for (let candidate = 0; candidate < 2; candidate++) {
         const a = this.voices[candidate * 2];

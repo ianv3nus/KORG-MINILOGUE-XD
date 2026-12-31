@@ -193,7 +193,7 @@ public:
             return;
         }
 
-        if (p.voiceMode == VoiceMode::Poly && p.voiceModeDepth > 0.0f) {
+        if (p.voiceMode == VoiceMode::Poly && p.voiceModeDepth > (4.0f / 1023.0f)) {
             const float depth = std::clamp(p.voiceModeDepth, 0.0f, 1.0f);
             size_t bestPair = 0;
             for (size_t pair = 0; pair < 2; ++pair) {

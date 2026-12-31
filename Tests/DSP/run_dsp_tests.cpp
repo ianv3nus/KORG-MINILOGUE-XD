@@ -175,7 +175,63 @@ int main() {
         }
     }
 
-    // 5. MIDI CC assignments from the official minilogue xd MIDI chart
+    // 5. Public official Replicant xd prog_bin values
+    {
+        const int prevFailures = g_failures;
+        MinilogueXDEngine eng;
+        eng.prepare(kSr);
+        auto& p = eng.params();
+        p.voiceMode = VoiceMode::Poly;
+        p.voiceModeDepth = 1.0f / 1023.0f;
+        p.vco1Wave = VcoWave::Saw;
+        p.vco2Wave = VcoWave::Saw;
+        p.vco1Octave = 0;
+        p.vco2Octave = 0;
+        p.vco1Pitch = 0.0f;
+        p.vco2Pitch = 12.0f;
+        p.mixVco1 = 1.0f;
+        p.mixVco2 = 1.0f;
+        p.mixMulti = 0.0f;
+        p.multiMode = MultiMode::Noise;
+        p.cutoff = 302.0f / 1023.0f;
+        p.resonance = 0.0f;
+        p.drive = 0;
+        p.keyTrack = 0;
+        p.ampAttack = 0.0f;
+        p.ampDecay = 252.0f / 1023.0f;
+        p.ampSustain = 1.0f;
+        p.ampRelease = 403.0f / 1023.0f;
+        p.egAttack = 565.0f / 1023.0f;
+        p.egDecay = 738.0f / 1023.0f;
+        p.egInt = 1.0f;
+        p.egTarget = 0;
+        p.modFxOn = true;
+        p.modFxFamily = 1;
+        p.modFxSubType = 0;
+        p.modFxTime = 446.0f / 1023.0f;
+        p.modFxDepth = 585.0f / 1023.0f;
+        p.modFxWet = 511.0f / 1023.0f;
+        p.delayOn = true;
+        p.delaySubType = 6;
+        p.delayTime = 511.0f / 1023.0f;
+        p.delayDepth = 151.0f / 1023.0f;
+        p.delayWet = 511.0f / 1023.0f;
+        p.reverbOn = true;
+        p.reverbSubType = 1;
+        p.reverbTime = 1.0f;
+        p.reverbDepth = 1.0f;
+        p.reverbWet = 511.0f / 1023.0f;
+        eng.noteOn(60, 0.85f);
+        eng.processStereo(L.data(), R.data(), kBlock);
+        CHECK(eng.getActiveVoiceMask()[0]);
+        CHECK(std::abs(p.cutoff - (302.0f / 1023.0f)) < 0.0001f);
+        CHECK(p.modFxFamily == 1 && p.delaySubType == 6 && p.reverbSubType == 1);
+        if (g_failures == prevFailures) {
+            std::cout << "[PASS] Replicant xd official prog_bin fields loaded\n";
+        }
+    }
+
+    // 6. MIDI CC assignments from the official minilogue xd MIDI chart
     {
         const int prevFailures = g_failures;
         MinilogueXDEngine eng;

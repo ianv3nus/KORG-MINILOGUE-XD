@@ -15,6 +15,7 @@
 - `KORG-MINILOGUE-OWNERS-Manual.pdf` es el manual del minilogue xd/XD Module y se utiliza para validar controles, rangos, modos de voz, secuenciador y MIDI.
 - `KORG-MINILOGUE-Service-Manual.pdf` corresponde al **minilogue original** (documento de servicio fechado en 2016), no al minilogue xd. Sus esquemas y datos de servicio no se deben tratar como especificaciones confirmadas del XD.
 - No se dispone de mediciones de audio del XD ni de los algoritmos propietarios. La emulación no afirma una coincidencia sonora exacta; requiere calibración A/B con el hardware.
+- `Tests/Calibration/replicant-xd.json` conserva los valores oficiales recuperados del `Prog_000.prog_bin` público de `Replicant xd`. Su MD5 coincide con `e177c95c9527d10feb44f80ace33c72d`.
 
 ## Estado de compilación en este entorno
 
