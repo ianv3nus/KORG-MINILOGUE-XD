@@ -111,7 +111,7 @@ export const MiniloguePanel: React.FC<MiniloguePanelProps> = (props) => {
               key={id}
               type="button"
               onClick={() => setMobileTab(id)}
-              className={`py-2.5 text-[10.5px] xd-silkscreen cursor-pointer border-b-2 transition ${
+              className={`min-h-[44px] py-2.5 text-[10.5px] xd-silkscreen cursor-pointer border-b-2 transition ${
                 mobileTab === id
                   ? 'border-[#e05232] text-white bg-[#1a1c23]'
                   : 'border-transparent text-[#858e9f]'
@@ -128,52 +128,10 @@ export const MiniloguePanel: React.FC<MiniloguePanelProps> = (props) => {
           <div className="grid grid-cols-1 md:grid-cols-12 border-b border-white/[0.08]">
             {/* MASTER & PROGRAM / OLED */}
             <SectionFrame
-              title="MASTER · PROGRAM"
-              className={`md:col-span-4 ${mobileTab !== 'osc' && mobileTab !== 'seq' ? 'hidden md:flex' : ''}`}
+              title="MASTER · VOICE"
+              className={`md:col-span-3 ${mobileTab !== 'osc' && mobileTab !== 'seq' ? 'hidden md:flex' : ''}`}
             >
-              <div className="flex flex-col gap-1.5">
-                <div className="flex items-start gap-2">
-                  <div className="flex-1 min-w-0">
-                    <OledDisplay
-                      presetSlot={props.presetSlot}
-                      presetName={props.presetName}
-                      voiceMode={params.voiceMode}
-                      tempo={params.tempo}
-                      activeVoices={props.activeVoices}
-                      audioReady={props.audioReady}
-                      readout={props.readout}
-                      onStartAudio={props.onStartAudio}
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1 shrink-0 w-[64px]">
-                    <button
-                      type="button"
-                      onClick={props.onOpenPresets}
-                      className="w-full py-1.5 rounded-[2px] bg-[#21242c] border border-[#3a3f4b] text-[9.5px] xd-silkscreen text-[#eef1f6] hover:bg-[#2c303b] cursor-pointer"
-                    >
-                      LIST
-                    </button>
-                    <div className="flex gap-1">
-                      <button
-                        type="button"
-                        onClick={props.onPrevPreset}
-                        className="flex-1 py-1.5 rounded-[2px] bg-[#1b1e25] border border-[#323642] text-[10px] xd-mono text-[#d4d9e3] hover:bg-[#272b35] cursor-pointer"
-                        aria-label="Programa anterior"
-                      >
-                        ◀
-                      </button>
-                      <button
-                        type="button"
-                        onClick={props.onNextPreset}
-                        className="flex-1 py-1.5 rounded-[2px] bg-[#1b1e25] border border-[#323642] text-[10px] xd-mono text-[#d4d9e3] hover:bg-[#272b35] cursor-pointer"
-                        aria-label="Programa siguiente"
-                      >
-                        ▶
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
+              <div className="flex h-full flex-col justify-center gap-3">
                 <div className="flex items-end justify-between gap-2 flex-wrap">
                   <Knob
                     label="MASTER"
@@ -224,7 +182,7 @@ export const MiniloguePanel: React.FC<MiniloguePanelProps> = (props) => {
             {/* VCO 1 */}
             <SectionFrame
               title="VCO 1"
-              className={`md:col-span-3 ${mobileTab !== 'osc' ? 'hidden md:flex' : ''}`}
+              className={`md:col-span-2 ${mobileTab !== 'osc' ? 'hidden md:flex' : ''}`}
             >
               <div className="flex items-center justify-around gap-2 mb-2">
                 <ToggleSwitch
@@ -293,7 +251,7 @@ export const MiniloguePanel: React.FC<MiniloguePanelProps> = (props) => {
             {/* VCO 2 */}
             <SectionFrame
               title="VCO 2"
-              className={`md:col-span-3 ${mobileTab !== 'osc' ? 'hidden md:flex' : ''}`}
+              className={`md:col-span-2 ${mobileTab !== 'osc' ? 'hidden md:flex' : ''}`}
             >
               <div className="flex items-center justify-around gap-2 mb-2">
                 <ToggleSwitch
@@ -345,7 +303,7 @@ export const MiniloguePanel: React.FC<MiniloguePanelProps> = (props) => {
             {/* MULTI ENGINE */}
             <SectionFrame
               title="MULTI ENGINE"
-              className={`md:col-span-2 border-r-0 ${mobileTab !== 'osc' ? 'hidden md:flex' : ''}`}
+              className={`md:col-span-2 ${mobileTab !== 'osc' ? 'hidden md:flex' : ''}`}
             >
               <div className="flex flex-col items-center gap-2.5 h-full justify-between">
                 <MultiDisplay
@@ -374,6 +332,54 @@ export const MiniloguePanel: React.FC<MiniloguePanelProps> = (props) => {
                     motionActive={isMotion('multiShape')}
                     onChange={(v) => onParamChange('multiShape', v)}
                   />
+                </div>
+              </div>
+            </SectionFrame>
+
+            {/* PROGRAM DISPLAY */}
+            <SectionFrame
+              title="PROGRAM · VALUE"
+              className={`md:col-span-3 border-r-0 ${mobileTab !== 'osc' && mobileTab !== 'seq' ? 'hidden md:flex' : ''}`}
+            >
+              <div className="flex h-full items-center gap-2">
+                <div className="flex-1 min-w-0">
+                  <OledDisplay
+                    presetSlot={props.presetSlot}
+                    presetName={props.presetName}
+                    voiceMode={params.voiceMode}
+                    tempo={params.tempo}
+                    activeVoices={props.activeVoices}
+                    audioReady={props.audioReady}
+                    readout={props.readout}
+                    onStartAudio={props.onStartAudio}
+                  />
+                </div>
+                <div className="flex w-[64px] shrink-0 flex-col gap-1">
+                  <button
+                    type="button"
+                    onClick={props.onOpenPresets}
+                    className="w-full py-1.5 rounded-[2px] bg-[#21242c] border border-[#3a3f4b] text-[9.5px] xd-silkscreen text-[#eef1f6] hover:bg-[#2c303b] cursor-pointer"
+                  >
+                    LIST
+                  </button>
+                  <div className="flex gap-1">
+                    <button
+                      type="button"
+                      onClick={props.onPrevPreset}
+                      className="flex-1 py-1.5 rounded-[2px] bg-[#1b1e25] border border-[#323642] text-[10px] xd-mono text-[#d4d9e3] hover:bg-[#272b35] cursor-pointer"
+                      aria-label="Programa anterior"
+                    >
+                      ◀
+                    </button>
+                    <button
+                      type="button"
+                      onClick={props.onNextPreset}
+                      className="flex-1 py-1.5 rounded-[2px] bg-[#1b1e25] border border-[#323642] text-[10px] xd-mono text-[#d4d9e3] hover:bg-[#272b35] cursor-pointer"
+                      aria-label="Programa siguiente"
+                    >
+                      ▶
+                    </button>
+                  </div>
                 </div>
               </div>
             </SectionFrame>
@@ -659,7 +665,7 @@ export const MiniloguePanel: React.FC<MiniloguePanelProps> = (props) => {
 
           {/* LOWER PERFORMANCE DECK: JOYSTICK + 37-KEY SLIM KEYBOARD */}
           <div className="bg-[#0e0f13] px-2 py-1.5 flex items-center gap-2">
-            <div className="hidden sm:flex shrink-0 border-r border-white/[0.08] pr-2 h-[106px] items-center">
+            <div className="flex shrink-0 border-r border-white/[0.08] pr-2 h-[96px] sm:h-[106px] items-center">
               <Joystick
                 xValue={params.pitchBend}
                 yValue={params.joystickY}

@@ -39,6 +39,10 @@ public:
         phaserStateL_.fill(0.0f); phaserStateR_.fill(0.0f);
         dlyLpL_ = 0.0f; dlyLpR_ = 0.0f;
         smoothDlySamples_ = sr_ * 0.35f;
+        wetSmoothing_ = 1.0f - std::exp(-1.0f / (0.01f * sr_));
+        smoothedModWet_ = 0.0f;
+        smoothedDelayWet_ = 0.0f;
+        smoothedReverbWet_ = 0.0f;
     }
 
     void process(
@@ -47,14 +51,18 @@ public:
         bool dlyOn, int dlySubType, float dlyTime, float dlyDepth, float dlyWet, float tempoBpm,
         bool revOn, int revSubType, float revTime, float revDepth, float revWet
     ) noexcept {
-        if (modOn && !modBufL_.empty()) {
-            processMod(L, R, modFamily, modSubType, modTime, modDepth, modWet);
+        smoothedModWet_ += ((modOn ? std::clamp(modWet, 0.0f, 1.0f) : 0.0f) - smoothedModWet_) * wetSmoothing_;
+        smoothedDelayWet_ += ((dlyOn ? std::clamp(dlyWet, 0.0f, 1.0f) : 0.0f) - smoothedDelayWet_) * wetSmoothing_;
+        smoothedReverbWet_ += ((revOn ? std::clamp(revWet, 0.0f, 1.0f) : 0.0f) - smoothedReverbWet_) * wetSmoothing_;
+
+        if (smoothedModWet_ > 0.00001f && !modBufL_.empty()) {
+            processMod(L, R, modFamily, modSubType, modTime, modDepth, smoothedModWet_);
         }
-        if (dlyOn && !dlyBufL_.empty()) {
-            processDelay(L, R, dlySubType, dlyTime, dlyDepth, dlyWet, tempoBpm);
+        if (smoothedDelayWet_ > 0.00001f && !dlyBufL_.empty()) {
+            processDelay(L, R, dlySubType, dlyTime, dlyDepth, smoothedDelayWet_, tempoBpm);
         }
-        if (revOn && !combL_[0].empty()) {
-            processReverb(L, R, revSubType, revTime, revDepth, revWet);
+        if (smoothedReverbWet_ > 0.00001f && !combL_[0].empty()) {
+            processReverb(L, R, revSubType, revTime, revDepth, smoothedReverbWet_);
         }
     }
 
@@ -211,6 +219,10 @@ private:
     std::array<float, 6> phaserStateL_{}, phaserStateR_{};
     float dlyLpL_ = 0.0f, dlyLpR_ = 0.0f;
     float smoothDlySamples_ = 16000.0f;
+    float wetSmoothing_ = 0.0f;
+    float smoothedModWet_ = 0.0f;
+    float smoothedDelayWet_ = 0.0f;
+    float smoothedReverbWet_ = 0.0f;
     std::array<std::vector<float>, 4> combL_, combR_;
     std::array<int, 4> combIdxL_{}, combIdxR_{};
     std::array<float, 4> combLpL_{}, combLpR_{};

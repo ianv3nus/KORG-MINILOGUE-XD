@@ -7,6 +7,12 @@ export interface MidiDeviceInfo {
   manufacturer: string;
 }
 
+type PendingAudioEvent =
+  | { type: 'noteOn'; note: number; velocity: number }
+  | { type: 'noteOff'; note: number }
+  | { type: 'allNotesOff' }
+  | { type: 'panic' };
+
 export class MinilogueAudioEngine {
   private ctx: AudioContext | null = null;
   private worklet: AudioWorkletNode | null = null;
@@ -14,6 +20,8 @@ export class MinilogueAudioEngine {
   private masterGain: GainNode | null = null;
   private isInitializing = false;
   private pendingParams: Partial<SynthParams> | null = null;
+  private pendingAudioEvents: PendingAudioEvent[] = [];
+  private midiAccess: MIDIAccess | null = null;
   private selectedMidiId: string = 'all';
 
   public onVoicesChange?: (mask: boolean[], peak: number) => void;
@@ -29,6 +37,7 @@ export class MinilogueAudioEngine {
       if (initialParams) {
         this.pushAllParams(initialParams);
       }
+      this.flushPendingAudioEvents();
       return true;
     }
     if (this.isInitializing) return false;
@@ -40,7 +49,7 @@ export class MinilogueAudioEngine {
       const ctx = new AudioCtx({ latencyHint: 'interactive' });
       this.ctx = ctx;
 
-      const wasmResponse = await fetch('/wasm/minilogue_xd_dsp.wasm');
+      const wasmResponse = await fetch(new URL('/wasm/minilogue_xd_dsp.wasm', window.location.href));
       if (!wasmResponse.ok) {
         throw new Error(`No se pudo cargar el DSP WASM (${wasmResponse.status})`);
       }
@@ -97,12 +106,14 @@ export class MinilogueAudioEngine {
       window.clearTimeout(readyTimeout);
       readyTimeout = null;
 
-      if (initialParams) {
-        this.pushAllParams(initialParams);
-      } else if (this.pendingParams) {
-        this.worklet.port.postMessage({ type: 'params', values: this.pendingParams });
+      const params = initialParams
+        ? { ...initialParams, ...this.pendingParams }
+        : this.pendingParams;
+      if (params) {
+        this.worklet.port.postMessage({ type: 'params', values: params });
         this.pendingParams = null;
       }
+      this.flushPendingAudioEvents();
 
       if (ctx.state === 'suspended') {
         await ctx.resume();
@@ -120,6 +131,7 @@ export class MinilogueAudioEngine {
       this.worklet = null;
       this.masterGain = null;
       this.analyser = null;
+      this.pendingAudioEvents = [];
       this.isInitializing = false;
       return false;
     }
@@ -160,23 +172,50 @@ export class MinilogueAudioEngine {
       this.worklet.port.postMessage({ type: 'noteOn', note, velocity });
       return;
     }
-    this.ensureStarted(currentParams).then((ok) => {
-      if (ok) {
-        this.worklet?.port.postMessage({ type: 'noteOn', note, velocity });
-      }
-    });
+    this.enqueueAudioEvent({ type: 'noteOn', note, velocity }, currentParams);
   }
 
   public noteOff(note: number): void {
-    this.worklet?.port.postMessage({ type: 'noteOff', note });
+    if (this.worklet) {
+      this.worklet.port.postMessage({ type: 'noteOff', note });
+    } else if (this.isInitializing) {
+      this.pendingAudioEvents.push({ type: 'noteOff', note });
+    }
   }
 
   public allNotesOff(): void {
-    this.worklet?.port.postMessage({ type: 'allNotesOff' });
+    if (this.worklet) {
+      this.worklet.port.postMessage({ type: 'allNotesOff' });
+    } else if (this.isInitializing) {
+      this.pendingAudioEvents.push({ type: 'allNotesOff' });
+    }
   }
 
   public panic(): void {
-    this.worklet?.port.postMessage({ type: 'panic' });
+    if (this.worklet) {
+      this.worklet.port.postMessage({ type: 'panic' });
+    } else if (this.isInitializing) {
+      this.pendingAudioEvents.push({ type: 'panic' });
+    }
+  }
+
+  private enqueueAudioEvent(event: PendingAudioEvent, currentParams?: SynthParams): void {
+    this.pendingAudioEvents.push(event);
+    if (this.isInitializing) return;
+    this.ensureStarted(currentParams).then((ok) => {
+      if (!ok) this.pendingAudioEvents = [];
+    }).catch((error: unknown) => {
+      console.error('Audio engine start failed while queuing a note:', error);
+      this.pendingAudioEvents = [];
+    });
+  }
+
+  private flushPendingAudioEvents(): void {
+    if (!this.worklet || this.pendingAudioEvents.length === 0) return;
+    for (const event of this.pendingAudioEvents) {
+      this.worklet.port.postMessage(event.type === 'panic' ? { type: 'panic' } : event);
+    }
+    this.pendingAudioEvents = [];
   }
 
   public async initWebMidi(): Promise<MidiDeviceInfo[]> {
@@ -280,6 +319,7 @@ export class MinilogueAudioEngine {
     this.ctx = null;
     this.worklet = null;
     this.analyser = null;
+    this.pendingAudioEvents = [];
   }
 }
 

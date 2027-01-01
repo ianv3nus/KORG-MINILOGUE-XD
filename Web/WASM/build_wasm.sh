@@ -3,11 +3,13 @@ set -euo pipefail
 
 # Builds the shared C++20 minilogue xd DSP core to WebAssembly via Emscripten.
 # Requires emsdk (emcc) installed in PATH or CI environment.
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$ROOT_DIR"
 OUT_DIR="public/wasm"
 mkdir -p "$OUT_DIR"
 
 emcc -std=c++20 -O3 \
-  -I Core \
+  -I "$ROOT_DIR/Core" \
   -s MODULARIZE=1 \
   -s EXPORT_ES6=1 \
   -s EXPORT_NAME="createMinilogueXDWasm" \
