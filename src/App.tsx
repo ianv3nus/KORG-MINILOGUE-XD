@@ -515,14 +515,14 @@ export default function App() {
   return (
     <div className="min-h-screen md:h-dvh md:overflow-hidden bg-[#0b0c0f] text-[#e6e8ed] flex flex-col">
       {/* Slim 3-zone top utility bar */}
-      <header className="w-full border-b border-[#1c1f27] bg-[#0f1014]/95 px-3 sm:px-5 h-[42px] flex items-center justify-between gap-4 shrink-0">
-        <div className="flex items-center gap-3 min-w-0">
+      <header className="w-full border-b border-[#1c1f27] bg-[#0f1014]/95 px-3 py-1.5 sm:px-5 sm:py-0 min-h-[42px] h-auto flex flex-wrap sm:flex-nowrap items-center justify-between gap-x-2 gap-y-1 sm:gap-4 shrink-0">
+        <div className="order-1 flex items-center gap-3 min-w-0 flex-1 sm:flex-none">
           <span className="xd-section-label text-[17px] tracking-[0.14em] text-[#f2f4f8] whitespace-nowrap shrink-0">
-            minilogue xd
+            MILOGUE XD
           </span>
         </div>
 
-        <nav className="flex items-center gap-2 sm:gap-3 shrink-0">
+        <nav className="order-3 sm:order-2 w-full sm:w-auto flex items-center justify-between sm:justify-center gap-1 sm:gap-3 shrink-0">
           <button
             type="button"
             onClick={() => setPresetsOpen(true)}
@@ -540,7 +540,7 @@ export default function App() {
           <PWAInstallButton />
         </nav>
 
-        <div className="flex items-center shrink-0">
+        <div className="order-2 sm:order-3 flex items-center shrink-0">
           <button
             type="button"
             onClick={handleStartAudio}

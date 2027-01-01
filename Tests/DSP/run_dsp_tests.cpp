@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <iostream>
 #include <iomanip>
 #include <cmath>
@@ -400,6 +401,59 @@ int main() {
         CHECK(tailRms > 0.001f);
         if (g_failures == prevFailures) {
             std::cout << "[PASS] Stereo FX tail RMS=" << tailRms << "\n";
+        }
+    }
+
+    // 10. Effect bypass changes are smoothed to avoid a discontinuous output jump.
+    {
+        const int prevFailures = g_failures;
+        MinilogueXDEngine changing;
+        MinilogueXDEngine reference;
+        changing.prepare(kSr);
+        reference.prepare(kSr);
+        for (auto* engine : {&changing, &reference}) {
+            auto& p = engine->params();
+            p.mixVco1 = 1.0f;
+            p.mixVco2 = 0.8f;
+            p.mixMulti = 0.0f;
+            p.modFxOn = true; p.modFxWet = 0.8f;
+            p.delayOn = true; p.delayWet = 0.8f; p.delayTime = 0.2f; p.delayDepth = 0.6f;
+            p.reverbOn = true; p.reverbWet = 0.8f; p.reverbTime = 0.7f; p.reverbDepth = 0.8f;
+            p.ampSustain = 1.0f;
+            p.ampRelease = 1.0f;
+            engine->noteOn(60, 0.9f);
+        }
+        std::vector<float> changeL(128), changeR(128), referenceL(128), referenceR(128);
+        for (int block = 0; block < 180; ++block) {
+            changing.processStereo(changeL.data(), changeR.data(), changeL.size());
+            reference.processStereo(referenceL.data(), referenceR.data(), referenceL.size());
+        }
+        changing.params().modFxOn = false;
+        changing.params().delayOn = false;
+        changing.params().reverbOn = false;
+        changing.processStereo(changeL.data(), changeR.data(), changeL.size());
+        reference.processStereo(referenceL.data(), referenceR.data(), referenceL.size());
+        CHECK(std::abs(changeL.front() - referenceL.front()) < 0.01f);
+        if (g_failures == prevFailures) {
+            std::cout << "[PASS] Effect bypass transition is click-smoothed\n";
+        }
+    }
+
+    // 11. Held polyphonic notes are released and do not leave voices stuck.
+    {
+        const int prevFailures = g_failures;
+        MinilogueXDEngine eng;
+        eng.prepare(kSr);
+        for (int note : {60, 64, 67, 71}) eng.noteOn(note, 0.9f);
+        eng.processStereo(L.data(), R.data(), kBlock);
+        for (int note : {60, 64, 67, 71}) eng.noteOff(note);
+        constexpr size_t releaseSamples = static_cast<size_t>(kSr * 0.5f);
+        std::vector<float> releaseL(releaseSamples), releaseR(releaseSamples);
+        eng.processStereo(releaseL.data(), releaseR.data(), releaseSamples);
+        const auto mask = eng.getActiveVoiceMask();
+        CHECK(std::none_of(mask.begin(), mask.end(), [](bool active) { return active; }));
+        if (g_failures == prevFailures) {
+            std::cout << "[PASS] Polyphonic note release leaves no stuck voices\n";
         }
     }
 
